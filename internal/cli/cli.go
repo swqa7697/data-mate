@@ -62,7 +62,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer, build Build)
 		if errors.Is(err, context.Canceled) {
 			fmt.Fprintln(stderr, "cancelled")
 		} else if errors.As(err, &e) {
-			fmt.Fprintln(stderr, e.Message)
+			if e.Message != "" {
+				fmt.Fprintln(stderr, e.Message)
+			}
 		} else {
 			fmt.Fprintln(stderr, "invalid command or arguments; run data-mate help")
 			return ExitInvalid

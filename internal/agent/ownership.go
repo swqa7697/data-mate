@@ -102,7 +102,7 @@ func (o *ownership) find(agent string) int {
 	return -1
 }
 
-// Ensure runs only after service readiness with the lifecycle lease held. Each
+// Ensure reconciles clients for explicit start or autostart enrollment under the lifecycle lease. Each
 // adapter succeeds independently; failures never undo a healthy service or peer.
 func (m *Manager) Ensure(ctx context.Context, l *config.LifecycleLease) ([]Status, error) {
 	o, err := m.load(l)

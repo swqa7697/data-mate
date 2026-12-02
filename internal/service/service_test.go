@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 // New owning scenario (regression ladder 3): P7 had no service controller or
 // native socket preamble. This exercises real sockets with only launchd faked.
 func TestLifecycleIdentityAndReadiness(t *testing.T) {
+	t.Run("login activation, manual recovery and cancellation", testLoginLifecycle)
 	// Extend the admission regression (ladder 2) with deterministic interleavings:
 	// a winner after the passive check used to lose its owner diagnostic/status.
 	for _, boundary := range []string{"inspection", "bootstrap"} {
@@ -122,19 +124,22 @@ func TestLifecycleIdentityAndReadiness(t *testing.T) {
 	if err := c.ProbeSession(t.Context()); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("stopped bridge", err)
 	}
-	// Concurrent starts serialize and reuse one service instance.
-	var wg sync.WaitGroup
+	// Each start submits an enable request. Stay within the four-request
+	// management limit while checking concurrent startup and subsequent reuse.
 	errs := make(chan error, 6)
-	for range 6 {
-		wg.Go(func() {
-			r, e := c.Start(t.Context())
-			if e == nil && r.State != "running" {
-				e = ErrStartup
-			}
-			errs <- e
-		})
+	for _, concurrent := range []int{4, 2} {
+		var wg sync.WaitGroup
+		for range concurrent {
+			wg.Go(func() {
+				r, e := c.Start(t.Context())
+				if e == nil && (r.State != "running" || !r.MCPEnabled) {
+					e = ErrStartup
+				}
+				errs <- e
+			})
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 	close(errs)
 	for e := range errs {
 		if e != nil {
@@ -156,6 +161,20 @@ func TestLifecycleIdentityAndReadiness(t *testing.T) {
 	}
 	if _, err = otherController.Stop(t.Context()); err != nil || f.stops != 0 {
 		t.Fatal("foreign stop disturbed owner", err)
+	}
+	// A login activation reports the winning environment without changing it.
+	login := &loginFixture{session: "setup"}
+	otherController.login = login
+	if _, err := otherController.ConfigureAutostart(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	login.session = "login"
+	if err := otherController.RunAutostart(t.Context(), login.id); !errors.As(err, &ownerConflict) {
+		t.Fatal("login lost competing owner", err)
+	}
+	state, err = otherController.Inspect(t.Context())
+	if err != nil || state.BlockingOwner == nil || state.Autostart.Result != "failed" || f.stops != 0 {
+		t.Fatal("login disturbed competing owner", state, err)
 	}
 	if f.starts != 1 {
 		t.Fatal("duplicate bootstrap", f.starts)
@@ -545,6 +564,173 @@ func TestLifecycleIdentityAndReadiness(t *testing.T) {
 		t.Fatal("unowned executable changed", err)
 	}
 
+}
+
+// Extend the lifecycle scenario with real encrypted credentials. A successful
+// process launch alone cannot establish whether agents can open an MCP session.
+func testLoginLifecycle(t *testing.T) {
+	c, jobs, store := controllerFixture(t, config.Production)
+	login := &loginFixture{session: "configuration"}
+	c.login = login
+	keys := &loginKeys{managedKeys: &managedKeys{}}
+	jobs.keys = keys
+	ctx := t.Context()
+	expect := func(enabled bool, result string, ready bool) {
+		t.Helper()
+		status, err := c.Inspect(ctx)
+		if err != nil || status.Autostart.Enabled != enabled || status.Autostart.Result != result || status.MCPEnabled != ready {
+			t.Fatalf("expected enabled=%v result=%s ready=%v, got %+v (%v)", enabled, result, ready, status, err)
+		}
+		if err := c.ProbeSession(ctx); (err == nil) != ready {
+			t.Fatal("agent admission", err)
+		}
+	}
+	configure := func(enable bool) {
+		t.Helper()
+		if _, err := c.ConfigureAutostart(ctx, enable); err != nil {
+			t.Fatal("configure", err)
+		}
+	}
+	stop := func() {
+		t.Helper()
+		if _, err := c.Stop(ctx); err != nil {
+			t.Fatal("stop", err)
+		}
+	}
+
+	profiles, rev, err := config.Preview(ctx, c.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := fixtureProfile()
+	profiles.Connections = append(profiles.Connections, profile)
+	repo := vault.New(store, keys)
+	_, err = repo.Apply(ctx, vault.Mutation{Expected: rev, Profiles: profiles, Replacements: map[string]vault.Secrets{profile.ID: {Password: "synthetic"}}})
+	repo.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	configure(true)
+	configure(true)
+	id := login.id
+	if err := c.RunAutostart(ctx, id); err != nil || jobs.starts != 0 {
+		t.Fatal("enrolling started the service in the current session", err)
+	}
+	expect(true, "waiting", false)
+	login.session = "locked"
+	keys.locked = true
+	if err := c.RunAutostart(ctx, id); !errors.Is(err, vault.ErrLocked) {
+		t.Fatal("locked login", err)
+	}
+	expect(true, "failed", false)
+	notice, err := c.AutostartNotice(ctx)
+	if err != nil || !strings.Contains(notice, "data-mate mcp start") {
+		t.Fatal("missing recovery instruction", notice, err)
+	}
+	keys.locked = false
+	if _, err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expect(true, "recovered", true)
+	if notice, err := c.AutostartNotice(ctx); err != nil || notice != "" {
+		t.Fatal("recovered login still warned", notice, err)
+	}
+	stop()
+	if err := c.RunAutostart(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	expect(true, "stopped", false)
+
+	login.session = "available"
+	if err := c.RunAutostart(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	expect(true, "succeeded", true)
+	configure(false)
+	configure(false)
+	expect(false, "disabled", true)
+	stop()
+
+	configure(true)
+	login.session = "pending"
+	keys.entered, keys.release = make(chan struct{}), make(chan struct{})
+	activation := make(chan error, 1)
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	go func() { activation <- c.RunAutostart(runCtx, id) }()
+	select {
+	case <-keys.entered:
+	case err := <-activation:
+		t.Fatal("activation ended before credential preparation", err)
+	case <-runCtx.Done():
+		t.Fatal(runCtx.Err())
+	}
+	if notice, err := c.AutostartNotice(ctx); notice != "" || !errors.Is(err, ErrStartup) {
+		t.Fatal("prompt must recheck pending activation", notice, err)
+	}
+	// A killed login task gets no opportunity to record its final error. Move
+	// its deadline into the past to exercise the reminder without a timer.
+	life, err := store.Lifecycle(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := readLogin(life)
+	if err != nil || pending == nil {
+		life.Release()
+		t.Fatal("missing pending attempt", err)
+	}
+	deadline := pending.Deadline
+	pending.Deadline = 1
+	err = pending.save(life)
+	life.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notice, err := c.AutostartNotice(ctx); err != nil || !strings.HasPrefix(notice, pending.Attempt+" ") {
+		t.Fatal("interrupted login did not warn", notice, err)
+	}
+	life, err = store.Lifecycle(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending.Deadline = deadline
+	err = pending.save(life)
+	life.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configure(false)
+	close(keys.release)
+	if err := <-activation; err != nil {
+		t.Fatal("canceled activation", err)
+	}
+	expect(false, "disabled", false)
+
+	configure(true)
+	exe := config.ExecutablePath(c.Root)
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := filepath.Join(filepath.Dir(exe), ".data-mate.upgrade")
+	if err = os.WriteFile(candidate, raw, 0700); err != nil {
+		t.Fatal(err)
+	}
+	login.session = "upgrade before queued login"
+	if err = c.InstallBinary(ctx, candidate); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.RunAutostart(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	expect(true, "stopped", false)
+	if err = c.Uninstall(ctx, false, keys); err != nil || login.id != "" {
+		t.Fatal("uninstall left a login task", err)
+	}
+	if err = c.RunAutostart(ctx, id); err != nil {
+		t.Fatal("delayed login after uninstall", err)
+	}
 }
 
 // Service work, unlike driver-only scenarios, must acquire state after queue

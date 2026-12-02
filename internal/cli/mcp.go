@@ -121,7 +121,10 @@ func newMCP(override *string, build Build) *cobra.Command {
 				outputErr = json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 			} else {
 				_, outputErr = fmt.Fprintf(cmd.OutOrStdout(), "Service: %s (MCP enabled: %t, keyset: %s)\nRegistration: %s\nRoot: %s\n", result.State, result.MCPEnabled, result.KeysetState, agent.Name(c.Root), c.Root.Path)
-				if result.BlockingOwner != nil {
+				if outputErr == nil && build.Environment.Kind() == config.Production {
+					outputErr = writeAutostartStatus(cmd.OutOrStdout(), result.Autostart)
+				}
+				if outputErr == nil && result.BlockingOwner != nil {
 					_, outputErr = fmt.Fprintf(cmd.OutOrStdout(), "Blocked by %s at %q; stop explicitly: %s\n", result.BlockingOwner.Environment, result.BlockingOwner.Root, result.BlockingOwner.StopCommand)
 				}
 				for _, a := range result.Agents {
@@ -136,6 +139,9 @@ func newMCP(override *string, build Build) *cobra.Command {
 			return serviceError(err)
 		}
 		mcp.AddCommand(cmd)
+	}
+	if build.Environment.Kind() == config.Production {
+		mcp.AddCommand(newAutostart(build))
 	}
 	return mcp
 }
@@ -217,7 +223,7 @@ func internalServiceCommands(override *string, build Build, keys vault.KeyProvid
 	}}
 	uninstall.Flags().Bool("purge", false, "Remove owned profiles and credentials")
 	if build.Environment.Kind() == config.Production {
-		return []*cobra.Command{daemon}
+		return append([]*cobra.Command{daemon}, internalAutostartCommands(build)...)
 	}
 	return []*cobra.Command{daemon, install, uninstall}
 }

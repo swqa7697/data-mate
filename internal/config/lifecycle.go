@@ -64,9 +64,17 @@ func (l *LifecycleLease) Read(path string, limit int) ([]byte, error) {
 	return l.lease.Read(path, limit)
 }
 
+func lifecycleRecord(path string) bool {
+	switch path {
+	case "service.json", ServiceFile(), "registrations.json", "autostart.json", "autostart.notice":
+		return true
+	}
+	return false
+}
+
 // Replace publishes only lifecycle-owned records. It cannot mutate profiles.
 func (l *LifecycleLease) Replace(path string, b []byte) error {
-	if (path != "service.json" && path != ServiceFile() && path != "registrations.json") || len(b) > 16384 {
+	if !lifecycleRecord(path) || len(b) > 16384 {
 		return ErrOwnership
 	}
 	if err := l.lease.check(); err != nil {
@@ -78,7 +86,7 @@ func (l *LifecycleLease) Replace(path string, b []byte) error {
 // Remove removes only lifecycle-owned records or their publication siblings.
 func (l *LifecycleLease) Remove(path string) error {
 	base := strings.TrimSuffix(path, ".tmp")
-	if base != "service.json" && base != ServiceFile() && base != "registrations.json" {
+	if !lifecycleRecord(base) {
 		return ErrOwnership
 	}
 	if err := l.lease.check(); err != nil {

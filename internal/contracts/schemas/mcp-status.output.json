@@ -3,7 +3,7 @@
   "type": "object",
   "properties": {
     "version": {
-      "const": 2
+      "const": 3
     },
     "state": {
       "enum": [
@@ -84,6 +84,34 @@
         "stop_command"
       ],
       "additionalProperties": false
+    },
+    "autostart": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "result": {
+          "enum": [
+            "disabled",
+            "waiting",
+            "starting",
+            "succeeded",
+            "failed",
+            "stopped",
+            "recovered",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "result"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -91,7 +119,8 @@
     "state",
     "agents",
     "mcp_enabled",
-    "keyset_state"
+    "keyset_state",
+    "autostart"
   ],
   "additionalProperties": false
 }

@@ -81,6 +81,16 @@ func (c *Controller) Uninstall(ctx context.Context, purge bool, keys vault.KeyPr
 			}
 		}
 	}
+	if c.Root.Environment.Kind() == config.Production {
+		stage = "login registration"
+		login, err := readLogin(l)
+		if err != nil {
+			return err
+		}
+		if err = c.disableLogin(ctx, l, login); err != nil {
+			return err
+		}
+	}
 	stage = "service shutdown"
 	r, err := readRecord(l.Read, c.Root, l.Identity())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -176,6 +186,9 @@ func (c *Controller) InstallBinary(ctx context.Context, path string) error {
 		if err = c.stopLocked(ctx, l, r); err != nil {
 			return err
 		}
+	}
+	if err = c.suppressAutostart(ctx, l); err != nil {
+		return err
 	}
 	if err = l.InstallBinary(ctx, filepath.Base(path)); err != nil {
 		return err
