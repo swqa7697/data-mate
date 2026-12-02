@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
 ### Added
 
 - Use `data-mate mcp autostart enable` in a production installation to prepare installed agents and start MCP at future macOS logins or Linux user-manager startups. `autostart disable` cancels future starts. Manual `mcp start` and `mcp stop` control the current session. Interactive Bash and zsh terminals show failed starts and recovery instructions.
