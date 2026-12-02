@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/swqa7697/data-mate/internal/agent"
+	"github.com/swqa7697/data-mate/internal/autostart"
 	"github.com/swqa7697/data-mate/internal/config"
 )
 
@@ -17,16 +18,17 @@ type AgentStatus = agent.Status
 
 // Status is the versioned passive lifecycle report.
 type Status struct {
-	Version       int           `json:"version"`
-	State         string        `json:"state"`
-	Agents        []AgentStatus `json:"agents"`
-	MCPEnabled    bool          `json:"mcp_enabled"`
-	KeysetState   string        `json:"keyset_state"`
-	BlockingOwner *Owner        `json:"blocking_owner,omitempty"`
+	Version       int             `json:"version"`
+	State         string          `json:"state"`
+	Agents        []AgentStatus   `json:"agents"`
+	MCPEnabled    bool            `json:"mcp_enabled"`
+	KeysetState   string          `json:"keyset_state"`
+	Autostart     AutostartStatus `json:"autostart"`
+	BlockingOwner *Owner          `json:"blocking_owner,omitempty"`
 }
 
 func status(state string) Status {
-	return Status{Version: 2, State: state, KeysetState: "absent", Agents: []AgentStatus{{Name: "codex", State: "pending"}, {Name: "claude", State: "pending"}}}
+	return Status{Version: 3, Autostart: disabledAutostart(), State: state, KeysetState: "absent", Agents: []AgentStatus{{Name: "codex", State: "pending"}, {Name: "claude", State: "pending"}}}
 }
 
 // Controller serializes lifecycle mutations through the installation store.
@@ -34,6 +36,7 @@ type Controller struct {
 	Root        config.Root
 	Build       Build
 	launcher    launchManager
+	login       loginRegistration
 	readiness   time.Duration
 	Agents      *agent.Manager
 	Interactive bool
@@ -41,7 +44,7 @@ type Controller struct {
 
 // New constructs a native lifecycle controller without accessing state.
 func New(root config.Root, build Build) *Controller {
-	return &Controller{Root: root, Build: build, launcher: nativeLauncher(), readiness: 30 * time.Second}
+	return &Controller{Root: root, Build: build, launcher: nativeLauncher(), login: autostart.New(root), readiness: 30 * time.Second}
 }
 func (c *Controller) inspect(ctx context.Context, r record, l *config.LifecycleLease) (job, error) {
 	j, err := c.launcher.Inspect(ctx, c.Root)
@@ -135,18 +138,12 @@ func (c *Controller) EnsureManagement(parent context.Context) (result Status, re
 	}()
 	ctx, cancel := context.WithTimeout(parent, 40*time.Second)
 	defer cancel()
-	if owner, err := c.blocker(ctx); err != nil {
+	if err := c.checkStart(ctx); err != nil {
+		var conflict *OwnerConflict
+		if errors.As(err, &conflict) {
+			return status("stopped"), err
+		}
 		return status("stale"), err
-	} else if owner != nil {
-		result := status("stopped")
-		result.BlockingOwner = owner
-		return result, &OwnerConflict{*owner}
-	}
-	if !safePath(c.Root) {
-		return status("stale"), ErrState
-	}
-	if _, _, err := config.Preview(ctx, c.Root); err != nil {
-		return status("stale"), ErrState
 	}
 	s, err := config.Open(ctx, c.Root, nil)
 	if err != nil {
@@ -158,6 +155,25 @@ func (c *Controller) EnsureManagement(parent context.Context) (result Status, re
 		return status("stale"), err
 	}
 	defer l.Release()
+	return c.ensureManagementLocked(ctx, l)
+}
+
+func (c *Controller) checkStart(ctx context.Context) error {
+	if owner, err := c.blocker(ctx); err != nil {
+		return err
+	} else if owner != nil {
+		return &OwnerConflict{*owner}
+	}
+	if !safePath(c.Root) {
+		return ErrState
+	}
+	if _, _, err := config.Preview(ctx, c.Root); err != nil {
+		return ErrState
+	}
+	return nil
+}
+
+func (c *Controller) ensureManagementLocked(ctx context.Context, l *config.LifecycleLease) (Status, error) {
 	hash, err := binaryHash(l.Identity().Executable)
 	if err != nil {
 		return status("stale"), err
@@ -281,8 +297,8 @@ func (c *Controller) EnsureManagement(parent context.Context) (result Status, re
 	if err = c.stopLocked(cleanup, l, r); err != nil {
 		return status("stale"), err
 	}
-	if parent.Err() != nil {
-		return status("stopped"), parent.Err()
+	if ctx.Err() != nil {
+		return status("stopped"), ctx.Err()
 	}
 	if bootErr != nil && !errors.Is(bootErr, ErrStartup) {
 		return status("stopped"), bootErr
@@ -291,7 +307,8 @@ func (c *Controller) EnsureManagement(parent context.Context) (result Status, re
 }
 
 // Stop is idempotent. Invalid profile data does not prevent owned job cleanup.
-func (c *Controller) Stop(ctx context.Context) (Status, error) {
+func (c *Controller) Stop(ctx context.Context) (result Status, resultErr error) {
+	defer c.attachAutostart(ctx, &result, nil)
 	s, err := config.OpenLifecycle(ctx, c.Root)
 	if errors.Is(err, os.ErrNotExist) {
 		j, e := c.inspectSelected(ctx)
@@ -312,6 +329,13 @@ func (c *Controller) Stop(ctx context.Context) (Status, error) {
 		return status("stale"), err
 	}
 	defer l.Release()
+	// A queued login task must observe a manual stop even if no job exists yet.
+	defer func() {
+		if resultErr == nil {
+			resultErr = c.suppressAutostart(ctx, l)
+		}
+	}()
+
 	r, err := readRecord(l.Read, c.Root, l.Identity())
 	if errors.Is(err, os.ErrNotExist) {
 		j, e := c.inspectSelected(ctx)
@@ -335,6 +359,7 @@ func (c *Controller) Stop(ctx context.Context) (Status, error) {
 // Inspect reads profiles and probes an already-running job. No secrets, database
 // connections, registration commands, process startup or state repair occur.
 func (c *Controller) Inspect(ctx context.Context) (result Status, resultErr error) {
+	defer c.attachAutostart(ctx, &result, &resultErr)
 	defer func() {
 		owner, err := c.blocker(ctx)
 		result.BlockingOwner = owner
@@ -459,7 +484,8 @@ func helloStatus(h hello) Status {
 }
 
 // Start enables MCP on the persistent management process, then ensures registrations.
-func (c *Controller) Start(ctx context.Context) (Status, error) {
+func (c *Controller) Start(ctx context.Context) (result Status, resultErr error) {
+	defer c.attachAutostart(ctx, &result, nil)
 	state, err := c.EnsureManagement(ctx)
 	if err != nil {
 		return state, err

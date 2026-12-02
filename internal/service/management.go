@@ -27,14 +27,15 @@ const diagnosticConcurrency = 16
 
 // ManagementRequest is the private CLI protocol. No operation returns saved secrets.
 type ManagementRequest struct {
-	Operation   string          `json:"operation"`
-	Interactive bool            `json:"interactive"`
-	Mutation    *vault.Mutation `json:"mutation,omitempty"`
-	Expected    config.Revision `json:"expected,omitempty"`
-	ProfileID   string          `json:"profile_id,omitempty"`
-	Alias       string          `json:"alias,omitempty"`
-	Pin         *HostPin        `json:"pin,omitempty"`
-	Targets     []ProfileTarget `json:"targets,omitempty"`
+	Operation    string          `json:"operation"`
+	Interactive  bool            `json:"interactive"`
+	LoginAttempt string          `json:"login_attempt,omitempty"`
+	Mutation     *vault.Mutation `json:"mutation,omitempty"`
+	Expected     config.Revision `json:"expected,omitempty"`
+	ProfileID    string          `json:"profile_id,omitempty"`
+	Alias        string          `json:"alias,omitempty"`
+	Pin          *HostPin        `json:"pin,omitempty"`
+	Targets      []ProfileTarget `json:"targets,omitempty"`
 	// Report receives each test result after its state lease is released. Calls
 	// may be concurrent; it is process-local and never serialized.
 	Report func(DiagnosticResult) error `json:"-"`
@@ -221,6 +222,10 @@ func (m *Manager) HandleManagement(parent context.Context, q ManagementRequest) 
 			}
 		}
 	}()
+	if q.LoginAttempt != "" && (q.Operation != "enable" || q.Interactive || !config.ValidUUID(q.LoginAttempt)) {
+		err = ErrState
+		return
+	}
 	switch q.Operation {
 	case "mutate":
 		if q.Mutation == nil || q.Expected != "" || q.Alias != "" || len(q.Targets) != 0 {
@@ -281,11 +286,7 @@ func (m *Manager) HandleManagement(parent context.Context, q ManagementRequest) 
 		if err != nil {
 			return
 		}
-		if m.enable == nil {
-			err = ErrUnavailable
-			return
-		}
-		err = m.enable(ctx)
+		err = m.publishMCP(ctx, q.LoginAttempt)
 	case "test":
 		if q.Mutation != nil || q.Pin != nil || q.ProfileID != "" || q.Alias != "" || q.Expected != "" || q.Report == nil || !validTargets(q.Targets) {
 			err = ErrState

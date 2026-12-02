@@ -80,15 +80,16 @@ Pretty and colored CLI experience. Scrathed commands design below.
   - `db export <csv-file>`: Export all DB connections to a CSV file without secrets; a secret a connection does not use is marked explicitly as `<none>`
 - MCP - One shot
   - `mcp start`: Start the MCP service to expose all available DB connections to all supported agents
-  - `mcp stop`: Stop the MCP service
-  - `mcp status`: Print status of the MCP service
+  - `mcp stop`: Stop the service and cancel any pending login start for this session
+  - `mcp autostart enable` / `mcp autostart disable`: Opt in or out of automatic startup at user login in production. Enabling prepares installed agent registrations. Both commands preserve current service access.
+  - `mcp status`: Show current service and agent readiness, the login startup setting, and its outcome
 - General - One Shot
   - `upgrade` / `update`: Update to latest distributed stable version; not available for developement environment
   - `uninstall [--purge]`: Uninstall; not available for developement environment
   - `help`: Print help messages
   - `version`: Print version
 
-**No Start-Agent Commands**: All agents are decoupled from Data Mate -- any session can find and use an active Data Mate MCP service to get information requested by users. Don't require users to do anything other than running `data-mate mcp start` before starting an agent session to analysis data.
+Agents launch independently and use an active Data Mate MCP service. Users can start MCP immediately or authorize future automatic startup. A login task can use credentials already accessible to the OS user. When startup needs interactive authorization, show the reason and recovery command in status and in supported interactive terminals, including SSH.
 
 ### Singleton & ENV Exclusive
 

@@ -827,6 +827,16 @@ func TestShellActivation(t *testing.T) {
 			}
 			e := fixture(t)
 			e.Shell = shell
+			// A later login failure must reach an open interactive prompt once,
+			// without a shell startup script printing into an SSH command stream.
+			helper := `#!/bin/sh
+printf '%s\n' "$1" >> "$HOME/notice-calls"
+IFS= read -r attempt < "${DATA_MATE_REMINDER_SHELL#*:}/autostart.notice"
+printf '%s synthetic login failure\n' "$attempt"
+`
+			if err := os.WriteFile(e.Candidate, []byte(helper), 0700); err != nil {
+				t.Fatal(err)
+			}
 			if err := e.Install(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -838,12 +848,27 @@ func TestShellActivation(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), "/bin/"+shell, args...)
 			cmd.Env = []string{"HOME=" + e.Home, "ZDOTDIR=" + e.Home, "PATH=/usr/bin:/bin"}
+			marker := filepath.Join(e.Root.Path, "autostart.notice")
+			if err := os.WriteFile(marker, []byte("478ab562-adc0-4c01-ab9b-a57efec9f5d9\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			raw, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatal(err, string(raw))
 			}
 			if strings.Count(string(raw), filepath.Join(e.Home, ".local", "bin")) != 1 {
 				t.Fatal("PATH duplicated", string(raw))
+			}
+			if !absent(filepath.Join(e.Home, "notice-calls")) {
+				t.Fatal("noninteractive shell ran notice command")
+			}
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			interactive := exec.CommandContext(t.Context(), "/usr/bin/python3", "testdata/shell_notice.py", shell, e.Root.Path)
+			interactive.Env = append(cmd.Env, "TERM=dumb", "SSH_TTY=/dev/pts/fixture")
+			if raw, err := interactive.CombinedOutput(); err != nil {
+				t.Fatal(err, string(raw))
 			}
 			if !absent(filepath.Join(e.Home, ".zcompdump")) {
 				t.Fatal("loader created shared completion cache")

@@ -17,14 +17,80 @@ type ShellBlock struct {
 // Quote returns a literal POSIX shell word, including embedded apostrophes.
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
+// Shared by both interactive shells. The marker is only a cheap signal. The
+// installed CLI checks the session and returns the diagnostic as data.
+const reminderFunction = `
+  __data_mate_autostart_notice() {
+    local marker=@MARKER@ attempt report
+    [[ -f "$marker" && ! -L "$marker" ]] || return 0
+    { IFS= read -r @READ_LIMIT@ attempt < "$marker"; } 2>/dev/null || return 0
+    [[ -n "$attempt" && "$attempt" != "${__data_mate_notice_seen-}" ]] || return 0
+    report=$(@EXECUTABLE@ __autostart-notice 2>/dev/null) || return 0
+    case "$report" in
+      "$attempt "*) printf '%s\n' "${report#* }" >&2 ;;
+      '') ;;
+      *) return 0 ;;
+    esac
+    __data_mate_notice_seen=$attempt
+    return 0
+  }
+`
+
+const bashReminder = `
+  # Keep existing prompt commands in order, including Bash 5.1+ arrays.
+  case $(declare -p PROMPT_COMMAND 2>/dev/null) in
+    'declare -'*r*' PROMPT_COMMAND'*) ;;
+    'declare -'*a*' PROMPT_COMMAND'*)
+      if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+        PROMPT_COMMAND+=(__data_mate_autostart_notice)
+      else
+        PROMPT_COMMAND="${PROMPT_COMMAND-}"$'\n__data_mate_autostart_notice'
+      fi
+      export DATA_MATE_REMINDER_SHELL="$$:"@ROOT@
+      ;;
+    *)
+      PROMPT_COMMAND="${PROMPT_COMMAND-}"$'\n__data_mate_autostart_notice'
+      export DATA_MATE_REMINDER_SHELL="$$:"@ROOT@
+      ;;
+  esac
+`
+
+const zshReminder = `
+  autoload -Uz add-zsh-hook
+  if add-zsh-hook precmd __data_mate_autostart_notice; then
+    export DATA_MATE_REMINDER_SHELL="$$:"@ROOT@
+  fi
+`
+
 func loader(home, root, shell string) []byte {
-	bin := Quote(filepath.Join(home, ".local", "bin"))
-	script := Quote(filepath.Join(root, "shell", "completion."+shell))
-	// Source loaders preserve caller options and create no completion cache.
+	script := `# Data Mate shell activation
+case :$PATH: in
+  *:@BIN@:*) ;;
+  *) export PATH=@BIN@:"$PATH" ;;
+esac
+`
+	hook, readLimit := bashReminder, "-n 36"
 	if shell == "zsh" {
-		return []byte("# Data Mate shell activation\ncase :$PATH: in\n  *:" + bin + ":*) ;;\n  *) export PATH=" + bin + ":\"$PATH\" ;;\nesac\nif (( ! $+functions[compdef] )); then\n  autoload -Uz compinit\n  compinit -D || return\nfi\n[ ! -r " + script + " ] || source " + script + "\n")
+		hook, readLimit = zshReminder, "-k 36 -u 0"
 	}
-	return []byte("# Data Mate shell activation\ncase :$PATH: in\n  *:" + bin + ":*) ;;\n  *) export PATH=" + bin + ":\"$PATH\" ;;\nesac\n[ ! -r " + script + " ] || source " + script + "\n")
+	script += `if [[ $- == *i* && -t 0 && -t 2 ]] && ! typeset -f __data_mate_autostart_notice >/dev/null; then` + reminderFunction + hook + "fi\n"
+	if shell == "zsh" {
+		script += `if (( ! $+functions[compdef] )); then
+  autoload -Uz compinit
+  compinit -D || return
+fi
+`
+	}
+	script += `[ ! -r @COMPLETION@ ] || source @COMPLETION@
+`
+	return []byte(strings.NewReplacer(
+		"@BIN@", Quote(filepath.Join(home, ".local", "bin")),
+		"@ROOT@", Quote(root),
+		"@MARKER@", Quote(filepath.Join(root, "autostart.notice")),
+		"@EXECUTABLE@", Quote(filepath.Join(root, "bin", "data-mate")),
+		"@COMPLETION@", Quote(filepath.Join(root, "shell", "completion."+shell)),
+		"@READ_LIMIT@", readLimit,
+	).Replace(script))
 }
 
 // Only startup files are valid external cleanup targets, including ZDOTDIR.

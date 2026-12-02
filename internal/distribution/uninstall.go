@@ -28,6 +28,11 @@ func (e *Engine) Preview(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	out := e.runtimePaths()
+	if _, err := os.Lstat(filepath.Join(e.Root.Path, "autostart.json")); err == nil {
+		out = append(out, "MCP login task registered for this OS user")
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
 	for _, b := range inv.Blocks {
 		if validShellPath(b.Path) {
 			out = append(out, b.Path+" (Data Mate shell block)")

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "autostart": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "result": {
+          "enum": [
+            "disabled",
+            "waiting",
+            "starting",
+            "succeeded",
+            "failed",
+            "stopped",
+            "recovered",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "result"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "version",
+    "autostart"
+  ],
+  "additionalProperties": false
+}

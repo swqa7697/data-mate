@@ -1,7 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
   "state": "stopped",
   "agents": [],
   "mcp_enabled": false,
-  "keyset_state": "absent"
+  "keyset_state": "absent",
+  "autostart": {
+    "enabled": false,
+    "result": "disabled"
+  }
 }

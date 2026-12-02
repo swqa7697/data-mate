@@ -332,6 +332,7 @@ func TestPublicationRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		legacy["version"] = 2
+		legacy["owned"] = previousOwnedPaths
 		delete(legacy, "environment")
 		delete(legacy, "pending")
 		raw, err = json.Marshal(legacy)

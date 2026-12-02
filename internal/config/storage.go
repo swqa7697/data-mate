@@ -64,7 +64,7 @@ type Identity struct {
 	Executable          string      `json:"executable,omitempty"`
 }
 
-var ownedPaths = []string{
+var previousOwnedPaths = []string{
 	"data-mate.db", "data-mate.db-journal",
 	"installation.json", "installation.json.tmp",
 	"lifecycle.lock", "state-gate.lock", "state.lock",
@@ -74,6 +74,10 @@ var ownedPaths = []string{
 	"registrations.json", "registrations.json.tmp",
 	"purge.json", "purge.json.tmp",
 }
+
+var ownedPaths = append(slices.Clone(previousOwnedPaths),
+	"autostart.json", "autostart.json.tmp", "autostart.notice", "autostart.notice.tmp",
+)
 
 // Fault is an optional test seam called before/after durability boundaries. It
 // receives only an operation and owned relative path, never file contents.
@@ -297,7 +301,7 @@ func decodeIdentity(raw []byte, root Root, id *Identity) error {
 		return ErrOwnership
 	}
 	sum := sha256.Sum256([]byte(root.Digest + ":" + id.ID))
-	if !ValidUUID(id.ID) || id.RootDigest != root.Digest || id.KeyAccount != hex.EncodeToString(sum[:]) || !slices.Equal(id.Owned, ownedPaths) {
+	if !ValidUUID(id.ID) || id.RootDigest != root.Digest || id.KeyAccount != hex.EncodeToString(sum[:]) || !(slices.Equal(id.Owned, ownedPaths) || slices.Equal(id.Owned, previousOwnedPaths)) {
 		return ErrOwnership
 	}
 

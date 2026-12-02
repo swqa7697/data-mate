@@ -275,3 +275,49 @@ func controllerFixture(t *testing.T, environments ...config.Environment) (*Contr
 	})
 	return c, f, s
 }
+
+// loginFixture models the native user manager while the lifecycle regression
+// uses the real store, sockets, credential validation and management requests.
+type loginFixture struct {
+	session string
+	id      string
+}
+
+func (*loginFixture) Directory(context.Context) (string, error) { return "/fixture/systemd/user", nil }
+func (f *loginFixture) Enable(_ context.Context, id config.Identity, _ string) error {
+	f.id = id.ID
+	return nil
+}
+func (f *loginFixture) Disable(_ context.Context, id config.Identity, _ string) error {
+	if f.id != "" && f.id != id.ID {
+		return ErrConflict
+	}
+	f.id = ""
+	return nil
+}
+func (f *loginFixture) Enabled(_ context.Context, id config.Identity, _ string) (bool, error) {
+	return f.id == id.ID, nil
+}
+func (f *loginFixture) Session(context.Context) (string, error) { return f.session, nil }
+
+type loginKeys struct {
+	*managedKeys
+	locked  bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (k *loginKeys) Load(ctx context.Context, account string) ([]byte, error) {
+	if k.locked {
+		return nil, vault.ErrLocked
+	}
+	if k.entered != nil {
+		close(k.entered)
+		select {
+		case <-k.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return k.managedKeys.Load(ctx, account)
+}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/swqa7697/data-mate/internal/config"
+	"github.com/swqa7697/data-mate/internal/contracts"
 	"github.com/swqa7697/data-mate/internal/distribution"
 	"github.com/swqa7697/data-mate/internal/service"
 )
@@ -21,7 +22,7 @@ func TestCLI(t *testing.T) {
 	// Production's rejected root flag must not reach filesystem or network seams,
 	// even on otherwise passive/help and hidden candidate/helper entry points.
 	t.Run("production rejects root before effects", func(t *testing.T) {
-		for _, command := range [][]string{{"version"}, {"help"}, {"upgrade"}, {"uninstall", "--yes"}, {"completion", "bash"}, {"__install"}, {"__cleanup"}, {"__service"}, {"__release-metadata"}, {"__complete", "db", "edit", ""}} {
+		for _, command := range [][]string{{"version"}, {"help"}, {"upgrade"}, {"uninstall", "--yes"}, {"completion", "bash"}, {"__install"}, {"__cleanup"}, {"__service"}, {"__release-metadata"}, {"__complete", "db", "edit", ""}, {"mcp", "autostart", "enable"}, {"mcp", "autostart", "disable"}, {"__autostart"}, {"__autostart-notice"}} {
 			for _, flags := range [][]string{{"--root", "secret-sentinel"}, {"--root=secret-sentinel"}} {
 				cmd := New(Build{Environment: config.Production, accountHome: func() (string, error) { t.Fatal("rejected command resolved account home"); return "", nil }})
 				var out bytes.Buffer
@@ -58,17 +59,27 @@ func TestCLI(t *testing.T) {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.cause, code, out.String(), stderr.String())
 		}
 	}
-	t.Run("production completion is passive before install", func(t *testing.T) {
+	t.Run("production shell commands are passive before install", func(t *testing.T) {
 		home := t.TempDir()
-		cmd := New(Build{Environment: config.Production, accountHome: func() (string, error) { return home, nil }})
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetArgs([]string{"__complete", "db", "edit", ""})
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatal(err)
+		build := Build{Environment: config.Production, accountHome: func() (string, error) { return home, nil }}
+		var out, stderr bytes.Buffer
+		if code := Run(t.Context(), []string{"__complete", "db", "edit", ""}, &out, &stderr, build); code != 0 {
+			t.Fatal(code, stderr.String())
+		}
+		out.Reset()
+		stderr.Reset()
+		if code := Run(t.Context(), []string{"__autostart-notice"}, &out, &stderr, build); code != 0 || out.Len() != 0 || stderr.Len() != 0 {
+			t.Fatal("idle shell notice", code, out.String(), stderr.String())
+		}
+		if code := Run(t.Context(), []string{"__autostart", "--installation", "secret-sentinel"}, &out, &stderr, build); code != 2 || out.Len() != 0 || strings.Contains(stderr.String(), "secret-sentinel") {
+			t.Fatal("invalid login task", code, out.String(), stderr.String())
+		}
+		stderr.Reset()
+		if code := Run(t.Context(), []string{"mcp", "autostart", "disable", "--json"}, &out, &stderr, build); code != 0 || stderr.Len() != 0 || contracts.Validate("mcp-autostart.output", out.Bytes()) != nil {
+			t.Fatal("disable absent registration", code, out.String(), stderr.String())
 		}
 		if _, err := os.Lstat(filepath.Join(home, ".local")); !os.IsNotExist(err) {
-			t.Fatal("completion initialized production", err)
+			t.Fatal("passive or cleanup command initialized production", err)
 		}
 	})
 	t.Setenv("CODEX_HOME", t.TempDir())
@@ -93,6 +104,7 @@ func TestCLI(t *testing.T) {
 		{name: "development upgrade requires make", args: []string{"upgrade"}, code: 2},
 		{name: "development update requires make", args: []string{"update"}, code: 2},
 		{name: "development purge requires make", args: []string{"uninstall", "--purge", "--yes"}, code: 2},
+		{name: "development rejects login registration", args: []string{"mcp", "autostart", "enable"}, code: 2},
 		{name: "empty list is read only", args: []string{"db", "list"}},
 		{name: "stopped status is passive", args: []string{"mcp", "status", "--json"}},
 		{name: "stopped stop is idempotent", args: []string{"mcp", "stop"}},
@@ -126,6 +138,11 @@ func TestCLI(t *testing.T) {
 			}
 			if tc.wantOutput != "" && out.String() != tc.wantOutput {
 				t.Fatalf("stdout=%q want=%q", out.String(), tc.wantOutput)
+			}
+			if tc.name == "stopped status is passive" {
+				if err := contracts.Validate("mcp-status.output", out.Bytes()); err != nil {
+					t.Fatalf("invalid lifecycle report %q: %v", out.String(), err)
+				}
 			}
 			if strings.Contains(out.String()+stderr.String(), "secret-sentinel") {
 				t.Fatal("input leaked")

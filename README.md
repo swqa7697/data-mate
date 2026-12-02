@@ -65,6 +65,23 @@ data-mate mcp start
 
 `db add` opens a form for the driver (`postgres`, `mysql`, `mariadb`, `redis`, or `mongodb`), connection details, and a hidden password. The port defaults to the driver's standard port: 5432 for PostgreSQL, 3306 for MySQL and MariaDB, 6379 for Redis, or 27017 for MongoDB. Replace `analytics` with the alias you choose. `db test` checks connectivity and authentication. For Redis it verifies the server version, standalone mode and selected database. For SQL and MongoDB it also checks read-only account privileges. Open a new Codex or Claude Code session after `mcp start` so it can load the registration. You can then ask your agent to explore the database through Data Mate.
 
+### Start MCP at login
+
+Run `data-mate mcp autostart enable` once in the shell where you use Codex or Claude Code. The command registers installed clients and schedules MCP for future sessions of your OS user. To open access immediately as well, run `data-mate mcp start`. Login autostart is optional, starts disabled, and is available in production installations.
+
+| Command | Effect |
+| --- | --- |
+| `data-mate mcp start` | Open agent access now. |
+| `data-mate mcp stop` | Close access and release loaded credentials. With autostart enabled, Data Mate tries again at the next user session. |
+| `data-mate mcp autostart disable` | Cancel future automatic starts. Current agent sessions continue. |
+| `data-mate mcp status` | Show current MCP access, client registration, the login startup setting, and its latest outcome. Use `--json` for the version 3 report. |
+
+Linux runs the login task once when the systemd user manager starts and honors the machine's existing linger setting. Opening another terminal or SSH connection to the same manager preserves a manual stop. macOS runs the task at graphical login. Upgrades preserve the setting and leave the service stopped until the next user session or manual start. Uninstall removes the login task.
+
+**If credentials are locked**, agent access stays closed. Run `data-mate mcp start` in a terminal to authorize access. On macOS, an unlocked login keychain and the item's **Always Allow** permission for the signed Data Mate executable can enable silent access. On Linux, GNOME Keyring can unlock with the user's password at login. A first SSH login with a public key typically leaves a password-protected keyring locked. [Apple Keychain permissions](https://support.apple.com/guide/mac-help/allow-apps-to-access-your-keychain-kychn002/mac) · [GNOME Keyring login integration](https://wiki.gnome.org/Projects/GnomeKeyring/Pam)
+
+Data Mate's Bash and zsh loaders show a failed automatic start on stderr once per interactive terminal, including SSH. If the terminal opens during startup, check the next prompt. Noninteractive SSH commands and file transfers stay quiet. When the loader is inactive, including after installing with `--no-shell`, `autostart enable` prints the appropriate `source` commands. You can always check the result with `data-mate mcp status`.
+
 ## Manage connections
 
 | Command                          | Purpose                                                                   |
@@ -77,8 +94,6 @@ data-mate mcp start
 | `data-mate db remove [alias]`    | Remove a connection and its saved credentials.                            |
 | `data-mate db export <file.csv>` | Export connections to a CSV file.                                         |
 | `data-mate db import <file.csv>` | Import connections from a CSV file.                                       |
-| `data-mate mcp status`           | Check service and agent registration status.                              |
-| `data-mate mcp stop`             | Stop agent access.                                                        |
 
 Inspect one saved database with `data-mate db describe analytics`, or omit the alias to choose a profile interactively. In a terminal, the alias shows a loading indicator while the command fetches the description.
 
