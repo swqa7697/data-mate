@@ -124,19 +124,22 @@ func TestLifecycleIdentityAndReadiness(t *testing.T) {
 	if err := c.ProbeSession(t.Context()); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("stopped bridge", err)
 	}
-	// Concurrent starts serialize and reuse one service instance.
-	var wg sync.WaitGroup
+	// Each start submits an enable request. Stay within the four-request
+	// management limit while checking concurrent startup and subsequent reuse.
 	errs := make(chan error, 6)
-	for range 6 {
-		wg.Go(func() {
-			r, e := c.Start(t.Context())
-			if e == nil && r.State != "running" {
-				e = ErrStartup
-			}
-			errs <- e
-		})
+	for _, concurrent := range []int{4, 2} {
+		var wg sync.WaitGroup
+		for range concurrent {
+			wg.Go(func() {
+				r, e := c.Start(t.Context())
+				if e == nil && (r.State != "running" || !r.MCPEnabled) {
+					e = ErrStartup
+				}
+				errs <- e
+			})
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 	close(errs)
 	for e := range errs {
 		if e != nil {

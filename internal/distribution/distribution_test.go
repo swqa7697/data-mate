@@ -865,10 +865,13 @@ printf '%s synthetic login failure\n' "$attempt"
 			if err := os.Remove(marker); err != nil {
 				t.Fatal(err)
 			}
-			interactive := exec.CommandContext(t.Context(), "/usr/bin/python3", "testdata/shell_notice.py", shell, e.Root.Path)
-			interactive.Env = append(cmd.Env, "TERM=dumb", "SSH_TTY=/dev/pts/fixture")
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			interactive := exec.CommandContext(ctx, "/usr/bin/python3", "testdata/shell_notice.py", shell, e.Root.Path, e.Home)
+			interactive.Cancel = func() error { return interactive.Process.Signal(unix.SIGUSR1) }
+			interactive.WaitDelay = time.Second
 			if raw, err := interactive.CombinedOutput(); err != nil {
-				t.Fatal(err, string(raw))
+				t.Fatalf("interactive %s: %v (context: %v)\n%s", shell, err, ctx.Err(), raw)
 			}
 			if !absent(filepath.Join(e.Home, ".zcompdump")) {
 				t.Fatal("loader created shared completion cache")
