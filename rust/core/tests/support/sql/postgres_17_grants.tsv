@@ -1,0 +1,1 @@
+GRANT MAINTAIN ON app.items TO reader	REVOKE MAINTAIN ON app.items FROM reader

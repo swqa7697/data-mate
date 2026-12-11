@@ -22,17 +22,17 @@ output="${DATA_MATE_RELEASE_OUTPUT:-$project_dir/.dist}"
 }
 umask 077
 mkdir -p "$output"
-if [[ "$GOOS" == linux ]]; then
+if [[ "$platform" == linux_amd64 ]]; then
   : "${DATA_MATE_LINUX_SIGNING_KEY:?Select the private Linux release signing key file}"
   binary="$output/data-mate_linux_amd64"
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    "$project_dir/scripts/release-linux-build.sh" "$binary" "$version" "$revision"
+    "$project_dir/scripts/release-linux-build.sh" "$binary" "$revision"
   else
     [[ "$(getconf GNU_LIBC_VERSION)" == 'glibc 2.39' ]] || {
       echo 'Linux releases require the Ubuntu 24.04/glibc 2.39 build baseline.' >&2
       exit 1
     }
-    go build -mod=readonly -trimpath -ldflags "-X main.version=$version -X main.revision=$revision -X main.dirty=false -X main.environment=production" -o "$binary" ./cmd/data-mate
+    "$project_dir/scripts/build-candidate.sh" "$binary" production "$revision" false
   fi
   chmod 700 "$binary"
   readelf -d "$binary" >"$output/native-libraries.txt"
@@ -52,10 +52,8 @@ fi
 : "${DATA_MATE_SIGNING_IDENTITY:?Select a Developer ID Application identity}"
 : "${DATA_MATE_NOTARY_PROFILE:?Select a notarytool Keychain profile}"
 export MACOSX_DEPLOYMENT_TARGET=15.0
-export CGO_CFLAGS='-O2 -g -mmacosx-version-min=15.0'
-export CGO_LDFLAGS='-O2 -g -mmacosx-version-min=15.0'
 binary="$output/data-mate_darwin_arm64"
-go build -mod=readonly -trimpath -ldflags "-X main.version=$version -X main.revision=$revision -X main.dirty=false -X main.environment=production" -o "$binary" ./cmd/data-mate
+"$project_dir/scripts/build-candidate.sh" "$binary" production "$revision" false
 chmod 700 "$binary"
 /usr/bin/otool -L "$binary" >"$output/native-libraries.txt"
 /usr/bin/awk 'NR>1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// {bad=1} END {exit bad}' "$output/native-libraries.txt" || {

@@ -36,7 +36,7 @@ Representation rules:
   forged sibling fields.
 
 `seed.js` is the static mongosh seed for the Docker integration fixture.
-`TestMongoDBIntegration` runs it once inside the owned container against
+The Rust integration test `authorized_reads` runs it once inside the owned container against
 `mongodb://127.0.0.1:27017/admin`. Before the file, the test authenticates as
 root and declares `const codecCases`: the cases in this corpus that have
 `extjson` and are not marked `"seed": false`. Passwords are read from `/fixture`

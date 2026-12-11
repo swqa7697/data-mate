@@ -1,0 +1,10 @@
+GRANT INSERT ON app.* TO 'reader'@'%'	REVOKE INSERT ON app.* FROM 'reader'@'%'
+GRANT UPDATE (name) ON app.items TO 'reader'@'%'	REVOKE UPDATE (name) ON app.items FROM 'reader'@'%'
+GRANT CREATE ON hidden.* TO 'reader'@'%'	REVOKE CREATE ON hidden.* FROM 'reader'@'%'
+GRANT FILE ON *.* TO 'reader'@'%'	REVOKE FILE ON *.* FROM 'reader'@'%'
+GRANT CREATE TEMPORARY TABLES ON app.* TO 'reader'@'%'	REVOKE CREATE TEMPORARY TABLES ON app.* FROM 'reader'@'%'
+GRANT TRIGGER ON app.items TO 'reader'@'%'	REVOKE TRIGGER ON app.items FROM 'reader'@'%'
+GRANT GRANT OPTION ON hidden.* TO 'reader'@'%'	REVOKE GRANT OPTION ON hidden.* FROM 'reader'@'%'
+GRANT writer TO 'reader'@'%'	REVOKE writer FROM 'reader'@'%'
+GRANT writer TO bridge; GRANT bridge TO 'reader'@'%'	REVOKE bridge FROM 'reader'@'%'; REVOKE writer FROM bridge
+GRANT viewer TO 'reader'@'%' WITH ADMIN OPTION	REVOKE viewer FROM 'reader'@'%'

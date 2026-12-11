@@ -2,11 +2,11 @@
 
 ## Concept
 
-Data Mate is a lightweight CLI tool written in Go, aiming to elegantly setup a local MCP service running in background, using users provided DB connections, and make it to be found and used by terminal coding agents -- allowing agents to get contexts of a specified Database and to query data (read-only) for analysis.
+Data Mate provides a local, read-only MCP service. Terminal agents use the service to inspect databases and query data through saved connections.
 
 ## Requirements
 
-- Mainstream Agent Supports: Now add supports for Codex and Claude Code
+- Supported MCP clients include Codex, Claude Code, Kilo Code, OpenCode, Hermes Agent, and Grok Build.
   - Abstracted Layers: One common logic layer + multiple agent layers
   - More Supports: Be able to add more agents to be compatible in the future
 - Broad DB Supports: Supports all mainstream DB types, such as PG, MySQL, MongoDB, etc.
@@ -27,14 +27,14 @@ Data Mate is a lightweight CLI tool written in Go, aiming to elegantly setup a l
 
 ## Implementation Decisions
 
-- Development language: Go
+- Development language: Build one Rust executable for the CLI, service, and MCP bridge.
 - Agent Guidelines: Create project guidelines in root level `AGENTS.md` and an additional `CLAUDE.md` pointing to it
 - Developer Tools: Wire up a root level `Makefile` and bash scripts under `scripts` for commonly used commands, including:
   - `install`/`build`: dev install, including installing dependencies, build binary, and install binary to `.dev`
   - `uninstall`: dev uninstall, removing all build artifacts and dev installation, and removing configs & creds (all things) only when PURGE=1 provided
   - `clean`: Alias of `uninstall` (without purge)
-  - `format`/`tidy`: Run formatter (Go source codes and bash scripts)
-  - `lint`: Run lint check againt Go source codes
+  - `format`/`tidy`: Format Rust and Bash source files
+  - `lint`: Check Rust code with Clippy
   - `test`: Run test suite (regression tests and unit tests)
   - `test-integration`: Run optional integration tests involving Docker containers
 - Test Suite: Regression tests and optional unit tests for logic checks and CI, plus an optional real integration tests against Docker based local DB instances (not run in CI)
@@ -51,7 +51,7 @@ Data Mate is a lightweight CLI tool written in Go, aiming to elegantly setup a l
 - Terminal Installation: Simply installed to run a `curl` command in terminal to install latest stable standalone distribution
   - Location: Install for user (not root), and store configs (DB connection profiles) and other stuffs under the fixed `~/.local/share/data-mate` root. Production does not accept `--root` or another configuration-root override.
 - Distribution Installer: A installation bash script (also in `scripts`) for users to install latest stable standalone binary through terminal
-- Self-Contained: Not requiring user to have Go installed
+- Self-Contained: Use a prebuilt executable for production installation
 - Standalone Upgrades: Run `data-mate upgrade` (or its alias `data-mate update`) to upgrade to the latest stable release, reusing the same upgrade path as the distribution installer
 - Complete Terminal Uninstall: `data-mate uninstall` stops Data Mate and removes its executable, MCP registrations, runtime files, logs, caches, preferences, and other installation artifacts; retain only configured DB connections and their reusable encrypted credential store, required store metadata, and OS credential-store encryption keys.
   - Explicit Full Removal: `data-mate uninstall --purge` removes anything, including saved connections, encrypted credential store and associated OS credential-store keys, leaving literally **no residue**

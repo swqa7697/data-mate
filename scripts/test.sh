@@ -1,10 +1,22 @@
 #!/bin/bash
 set -euo pipefail
-# Owned-path fixtures and executable peers must not inherit a group-writable umask.
 umask 077
 source "$(dirname "$0")/common.sh"
-# Runtime fixtures use t.TempDir; tests never require user credentials or a DB.
-# With dependencies installed, the normal suite must not reach the network.
-export GOPROXY=off
-export GOSUMDB=off
-go test -mod=readonly "$@" ./...
+export CARGO_NET_OFFLINE=true
+args=(test --locked --offline)
+for option in "$@"; do
+  case "$option" in
+  --no-run) args+=(--no-run) ;;
+  --race)
+    setup_race_compiler
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Zsanitizer=thread"
+    export RUSTDOCFLAGS="${RUSTDOCFLAGS:+$RUSTDOCFLAGS }-Zsanitizer=thread"
+    export CARGO_TARGET_DIR="$project_dir/target/race"
+    host="$(rustc -vV | awk '/^host:/ {print $2}')"
+    args+=(-Zbuild-std --target "$host")
+    ;;
+  *) exit 2 ;;
+  esac
+done
+cargo "${args[@]}" --workspace
+cargo "${args[@]}" --manifest-path tools/release/Cargo.toml

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Register Kilo Code, OpenCode, Hermes Agent, and Grok Build with `data-mate mcp start`. The status report shows each client separately.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

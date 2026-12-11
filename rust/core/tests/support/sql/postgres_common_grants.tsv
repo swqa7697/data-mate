@@ -1,0 +1,20 @@
+GRANT INSERT(id) ON app.items TO reader	REVOKE INSERT(id) ON app.items FROM reader
+GRANT UPDATE ON app.items TO PUBLIC	REVOKE UPDATE ON app.items FROM PUBLIC
+GRANT writer TO reader WITH INHERIT TRUE, SET FALSE	REVOKE writer FROM reader
+GRANT writer TO bridge; GRANT bridge TO reader WITH INHERIT FALSE, SET TRUE	REVOKE bridge FROM reader; REVOKE writer FROM bridge
+GRANT USAGE ON SEQUENCE app.counter TO reader	REVOKE USAGE ON SEQUENCE app.counter FROM reader
+GRANT CREATE ON SCHEMA app TO reader	REVOKE CREATE ON SCHEMA app FROM reader
+GRANT CREATE ON DATABASE fixture TO reader	REVOKE CREATE ON DATABASE fixture FROM reader
+CREATE TABLE app.owned(id int); ALTER TABLE app.owned OWNER TO reader	DROP TABLE app.owned
+ALTER ROLE reader CREATEDB	ALTER ROLE reader NOCREATEDB
+ALTER ROLE reader CREATEROLE	ALTER ROLE reader NOCREATEROLE
+ALTER ROLE reader REPLICATION	ALTER ROLE reader NOREPLICATION
+ALTER ROLE reader SUPERUSER	ALTER ROLE reader NOSUPERUSER
+GRANT pg_write_all_data TO reader	REVOKE pg_write_all_data FROM reader
+GRANT pg_write_server_files TO reader	REVOKE pg_write_server_files FROM reader
+GRANT pg_execute_server_program TO reader	REVOKE pg_execute_server_program FROM reader
+GRANT pg_signal_backend TO reader	REVOKE pg_signal_backend FROM reader
+GRANT pg_write_server_files TO bridge WITH INHERIT TRUE, SET FALSE; GRANT bridge TO reader WITH INHERIT FALSE, SET TRUE	REVOKE bridge FROM reader; REVOKE pg_write_server_files FROM bridge
+GRANT bridge TO reader WITH ADMIN TRUE, INHERIT FALSE, SET FALSE	REVOKE bridge FROM reader
+SELECT lo_create(90001); GRANT UPDATE ON LARGE OBJECT 90001 TO reader	SELECT lo_unlink(90001)
+GRANT ALTER SYSTEM ON PARAMETER work_mem TO reader	REVOKE ALTER SYSTEM ON PARAMETER work_mem FROM reader

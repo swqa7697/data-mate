@@ -8,16 +8,16 @@ export VERBOSE
 help: ## Show available development commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-setup: ## Prepare pinned Go dependencies/tools without building the application
+setup: ## Prepare build dependencies and tools without building the application
 	@./scripts/setup.sh
 
-upgrade: ## Upgrade Go dependencies and tools (MAJOR=1 enables major-version discovery)
+upgrade: ## Update Cargo dependencies (MAJOR=1 includes major versions)
 	@./scripts/upgrade.sh
 
-install: ## Download pinned Go dependencies/tools and install .dev/bin/data-mate
+install: ## Prepare build dependencies and install .dev/bin/data-mate
 	@./scripts/install.sh
 
-build: ## Atomically rebuild .dev/bin/data-mate
+build: ## Build the Rust executable and atomically install .dev/bin/data-mate
 	@./scripts/build.sh
 
 dev: ## Run the installed binary (ARGS="help")
@@ -29,7 +29,7 @@ uninstall: ## Remove this installation; PURGE=1 also removes profiles and creden
 clean: ## Alias for uninstall without purge
 	@$(MAKE) uninstall PURGE=0
 
-format: ## Format Go and shell source using pinned tooling
+format: ## Format Rust and shell source
 	@./scripts/format.sh
 
 tidy: format ## Alias for format
@@ -37,20 +37,20 @@ tidy: format ## Alias for format
 format-check: ## Check formatting without writing files
 	@./scripts/format.sh --check
 
-lint: ## Run go vet and pinned staticcheck
+lint: ## Run Clippy on all targets
 	@./scripts/lint.sh
 
-test: ## Run isolated offline unit and regression tests
+test: ## Run offline regression tests
 	@./scripts/test.sh
 
-test-race: ## Run the same suite with Go's race detector
-	@./scripts/test.sh -race
+test-race: ## Run the Rust tests with ThreadSanitizer
+	@./scripts/test.sh --race
 
 compile-tests: ## Compile ordinary and race tests without running them
-	@./scripts/test.sh -c -o /dev/null
-	@./scripts/test.sh -c -race -o /dev/null
+	@./scripts/test.sh --no-run
+	@./scripts/test.sh --no-run --race
 
-test-integration: ## Run owned Docker fixtures for DB_DRIVER=postgres|mysql|mariadb|redis|mongodb (never in CI)
+test-integration: ## Run driver tests with owned Docker fixtures for DB_DRIVER=postgres|mysql|mariadb|redis|mongodb (never in CI)
 	@./scripts/test-integration.sh
 
 release: ## Build signed production artifacts; macOS also notarizes (signing settings required)

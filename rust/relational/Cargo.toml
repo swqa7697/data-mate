@@ -1,0 +1,23 @@
+[package]
+name = "data-mate-relational"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+data-mate-cursor = { path = "../cursor" }
+base64 = "0.22"
+hex = "0.4"
+regex = "1"
+pg_query = "=6.2.0"
+serde = "1"
+serde_json = {version = "1", features = ["unbounded_depth", "arbitrary_precision","raw_value"]}
+bytes = "1"
+fallible-iterator = "0.2"
+postgres-protocol = "0.6"
+data-mate-transport = {path="../transport"}
+mysql_common = { version = "0.37", default-features = false }
+flate2 = {version="1", default-features=false, features=["rust_backend"]}
+rsa = "0.9"
+sha1 = "0.10"
+rand = "0.8"

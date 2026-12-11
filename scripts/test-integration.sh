@@ -25,6 +25,7 @@ if [[ "${#images[@]}" == 0 ]]; then
   exit 1
 fi
 need docker 'Install and start Docker.'
+need ssh-keygen 'Install the OpenSSH client tools for isolated SSH routes.'
 need openssl 'Install the Command Line Tools.'
 need python3 'Install Python 3 for fixture manifests.'
 docker info >/dev/null
@@ -98,7 +99,7 @@ openssl x509 -req -in "$fixture_dir/server.csr" -CA "$fixture_dir/ca.crt" -CAkey
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=untrusted -keyout "$fixture_dir/bad.key" -out "$fixture_dir/bad.crt" >/dev/null 2>&1
 # The in-container client reads the synthetic admin password from an option
 # file in the private fixture directory, never from process arguments.
-printf '[client]\nuser=root\npassword=%s\nhost=127.0.0.1\nprotocol=TCP\n' "$(cat "$fixture_dir/admin-password")" >"$fixture_dir/client.cnf"
+printf '[client]\nuser=root\npassword=%s\nhost=127.0.0.1\nprotocol=TCP\ndefault-character-set=utf8mb4\n' "$(cat "$fixture_dir/admin-password")" >"$fixture_dir/client.cnf"
 if [[ "$DB_DRIVER" == redis ]]; then
   # ACL files accept SHA-256 password hashes. Strip the password file newline.
   python3 - "$fixture_dir" <<'PYTHON'
@@ -172,9 +173,8 @@ fixture_ready() {
   mariadb) docker exec "$container_name" mariadb --defaults-extra-file=/fixture/client.cnf -e 'SELECT 1' ;;
   esac
 }
-for image in "${images[@]}"; do
-  docker pull "$image" >/dev/null
-  docker image inspect "$image" --format 'Fixture image: {{.Id}} {{json .RepoDigests}}'
+run_fixture() {
+  local image="$1"
   docker network create --label "$label" "$network_name" >/dev/null
   docker volume create --label "$label" "$volume_name" >/dev/null
   start_fixture "$image"
@@ -199,37 +199,23 @@ p=pathlib.Path(root)
 (p/'manifest.json').write_text(json.dumps(dict(port=int(port),root=root,container=container,owner=owner,image=image,driver=driver)))
 PY
   printf 'Running owned fixture %s (%s)\n' "$fixture_id" "$image"
-  test_timeout=3m
-  if [[ "${DATA_MATE_AGENT_TEST:-}" == 1 ]]; then
-    test_timeout=15m
-  fi
-  # Job control gives the go runner and its test subprocess one owned group.
+  case "$DB_DRIVER" in
+  postgres) fixture_var=DATA_MATE_PG_FIXTURE suite=postgres ;;
+  mysql | mariadb) fixture_var=DATA_MATE_MYSQL_FIXTURE suite=mysql ;;
+  redis) fixture_var=DATA_MATE_REDIS_FIXTURE suite=redis ;;
+  mongodb) fixture_var=DATA_MATE_MONGODB_FIXTURE suite=mongodb ;;
+  esac
+  # Each test gets its own process group. Cleanup can stop the complete group.
   set -m
-  if [[ "$DB_DRIVER" == postgres ]]; then
-    DATA_MATE_PG_FIXTURE="$fixture_dir/manifest.json" GOPROXY=off GOSUMDB=off \
-      go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestPostgresIntegration$' ./internal/database/postgres &
-  elif [[ "$DB_DRIVER" == redis ]]; then
-    (
-      export GOPROXY=off GOSUMDB=off
-      DATA_MATE_REDIS_FIXTURE="$fixture_dir/manifest.json" \
-        go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestRedisIntegration$' ./internal/database/redis
-      DATA_MATE_CLI_DIAGNOSTICS="$fixture_dir/manifest.json" \
-        go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestConnectionDiagnostics$' ./internal/cli
-    ) &
-  elif [[ "$DB_DRIVER" == mongodb ]]; then
-    (
-      export GOPROXY=off GOSUMDB=off
-      DATA_MATE_MONGODB_FIXTURE="$fixture_dir/manifest.json" \
-        go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestMongoDBIntegration$' ./internal/database/mongodb
-      DATA_MATE_CLI_DIAGNOSTICS="$fixture_dir/manifest.json" \
-        go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestConnectionDiagnostics$' ./internal/cli
-    ) &
-  else
-    DATA_MATE_MYSQL_FIXTURE="$fixture_dir/manifest.json" GOPROXY=off GOSUMDB=off \
-      go test -mod=readonly -count=1 -timeout="$test_timeout" -v -run '^TestMySQLIntegration$' ./internal/database/mysql &
-  fi
+  env "$fixture_var=$fixture_dir/manifest.json" cargo test --offline --locked -p data-mate-core --test "$suite" -- --ignored &
   test_pid=$!
   wait "$test_pid"
   test_pid=''
   remove_resources
+}
+
+for image in "${images[@]}"; do
+  docker pull "$image" >/dev/null
+  docker image inspect "$image" --format 'Fixture image: {{.Id}} {{json .RepoDigests}}'
+  run_fixture "$image"
 done
