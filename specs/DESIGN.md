@@ -6,7 +6,7 @@ Data Mate makes saved database connections available to independently launched t
 
 This document defines the implemented architecture and technical contracts for Tink, SQLite, and centralized service-owned credential access, plus the distribution contracts in section 13. The [PRD](PRD.md) defines product requirements, the [README](../README.md) documents implemented setup and usage, and the [changelog](../CHANGELOG.md) records user-visible changes. Implementation plans and validation evidence belong in ignored `.misc`, not in this design. Compatibility with published distribution contracts is required; obsolete development-only vault state must be reported without silently deleting it.
 
-The supported platforms are macOS 15+ on Apple Silicon and Linux x86_64 with glibc 2.39+ (Ubuntu 24.04+), with one Go executable installed in the checkout's `.dev`. Agent adapters support Codex and Claude Code. Database drivers support PostgreSQL 16 or later, MySQL 8.4 or later, MariaDB 10.11 or later, standalone Redis 7.0 or later, and MongoDB 7.0 or later through a direct connection to one standalone server, replica-set member or `mongos`, without per-major semantic manifests. PostgreSQL SQL syntax follows the pinned native parser version. The integration matrix is PostgreSQL 16 and 18, MySQL 8.4 and 9.7, MariaDB 10.11 and 12.3, Redis 7.0 and 8.10, and MongoDB 7.0 and 9.0.
+The supported platforms are macOS 15+ on Apple Silicon and Linux x86_64 with glibc 2.39+ (Ubuntu 24.04+), with one executable installed in the checkout's `.dev`. Agent adapters support Codex, Claude Code, Kilo Code, OpenCode, Hermes Agent, and the Grok Build terminal client. Database drivers support PostgreSQL 16 or later, MySQL 8.4 or later, MariaDB 10.11 or later, standalone Redis 7.0 or later, and MongoDB 7.0 or later through a direct connection to one standalone server, replica-set member or `mongos`, without per-major semantic manifests. PostgreSQL SQL syntax follows the pinned native parser version. The integration matrix is PostgreSQL 16 and 18, MySQL 8.4 and 9.7, MariaDB 10.11 and 12.3, Redis 7.0 and 8.10, and MongoDB 7.0 and 9.0.
 
 Production distribution, explicit upgrades, terminal uninstall, shell completion, and development/production service exclusion are implemented under section 13. macOS distribution is published. Linux distribution becomes publicly available when a release containing its signed artifacts passes the existing acceptance gates. Further database drivers, unattended updates, credential export, and key rotation remain deferred. Linux uses Secret Service without changing credential encryption. Windows and Intel macOS are outside the product scope. There is no GUI, Electron runtime, cloud service, account system, model API integration, agent launcher, database mutation tool, database migration runner, query history, telemetry, or plugin loader. SQLite stores Data Mate's own state only; Data Mate does not manage database users or change server permissions.
 
@@ -24,11 +24,11 @@ The design follows these principles:
 ```mermaid
 flowchart LR
     User[Terminal user] --> CLI[Data Mate CLI]
-    CLI -->|Private management socket| Service[Background Go service]
+    CLI -->|Private management socket| Service[Background Rust service]
     CLI --> Lifecycle[Service lifecycle and agent registration]
     CLI -->|Passive nonsecret reads| Store[(SQLite state)]
     Keychain[OS secure storage: one Tink keyset] -->|Load at unlock| Service
-    Agent[Codex or Claude Code] -->|MCP over stdio| Bridge[Data Mate bridge]
+    Agent[Supported MCP client] -->|MCP over stdio| Bridge[Data Mate bridge]
     Bridge -->|MCP socket when enabled| Service
     Service --> Vault[Tink credential encryption]
     Vault --> Store
@@ -36,6 +36,10 @@ flowchart LR
     Service --> Driver[Driver router, shared pools and read-only operations]
     Driver -->|Direct, SSH, or SOCKS5; optional TLS| DB[(PostgreSQL, MySQL, MariaDB, Redis or MongoDB)]
 ```
+
+Cargo builds one native executable. The CLI, service and MCP bridge share Rust libraries for storage, transport and database operations.
+
+The service compiles the embedded tool input schemas on first use. Each request checks its input against the resolved schema.
 
 The binary has three process roles:
 
@@ -47,35 +51,26 @@ The binary has three process roles:
 
 Development agent registration invokes `data-mate mcp bridge --root <absolute-root>`. Production registration omits `--root` and uses the fixed installation described in section 13.2. A private service entry point runs under launchd on macOS or systemd on Linux. It starts in management-only mode. An explicit `mcp start` or an authorized production login task can then enable MCP. These internal commands require no separate user setup. The bridge has no database connection, keyset, or management API. Each bridge creates one socket connection and an independent MCP session. Stdout carries protocol messages only; diagnostics use stderr.
 
-The service listens on a Unix domain socket in an owner-checked private directory. Directory/socket permissions and native peer UID/PID checks authenticate local peers before MCP begins. A bounded identity preamble precedes the SDK transport; agents see only MCP messages. The service uses the pinned Go MCP SDK for initialized protocol handling, tool dispatch, cancellation, and session shutdown.
+The service listens on a Unix domain socket in an owner-checked private directory. Directory/socket permissions and native peer UID/PID checks authenticate local peers before MCP begins. A bounded identity preamble precedes MCP traffic. Agents see only MCP messages. The Rust service handles initialization, tool dispatch, cancellation and session shutdown.
 
 ### Package boundaries
 
-| Location                                            | Responsibility                                                                                      |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `cmd/data-mate`, `internal/cli`                     | Entry point, commands, forms, output, and exit contracts                                            |
-| `internal/config`                                   | Profile validation, revisions, SQLite transactions/schema, paths, ownership, and locks              |
-| `internal/contracts`                                | Strict public JSON schemas, decoding, examples, and safe error codes                                |
-| `internal/vault`                                    | Tink credential encryption, authenticated context, keyset lifecycle, and OS key providers           |
-| `internal/database`                                 | Driver boundary, router, shared bounds, budgets, diagnostics traces and parameter decoding          |
-| `internal/database/pool`                            | Admission, lazy per-profile pools, account approval, cursor authentication and invalidation         |
-| `internal/database/postgres`                        | PostgreSQL connections, catalogs, read-only transactions, execution, and codecs                     |
-| `internal/database/postgres/sqlguard`               | Bounded statement-kind, relation-reference and explicit-routine checks                              |
-| `internal/database/mysql`                           | MySQL and MariaDB connections, account audit, catalogs, sessions, execution, and codecs             |
-| `internal/database/redis`                           | Redis sessions, command allowlist, key discovery, binary-safe values, and paged reads               |
-| `internal/database/mongodb`                         | MongoDB OP_MSG sessions, SCRAM, privilege audit, collection catalogs, guarded reads, and codecs     |
-| `internal/database/mysql/sqlguard`                  | Bounded MySQL-dialect lexer and statement-kind checks                                               |
-| `internal/transport`                                | Direct, TLS, SSH, and SOCKS5 connection paths and owned SSH host pins                               |
-| `internal/service`                                  | Lifecycle, identity, separate management/MCP listeners, profile mutations, and request coordination |
-| `internal/mcp`                                      | Tool handlers, session framing/admission, and stdio bridge                                          |
-| `internal/agent`                                    | Client detection, registration inspection, and ownership-safe mutation                              |
-| `internal/devtools`, `scripts`, `.github/workflows` | Developer commands, regression harnesses, and CI                                                    |
+| Location | Responsibility |
+| --- | --- |
+| `src` | CLI entry point, forms, management client, service commands and installation commands |
+| `rust/core` | Service lifecycle, management requests, MCP sessions, byte relay, connection pools, agent registration and release distribution |
+| `rust/storage` | Installation identity, SQLite, profiles, revisions, locks and cleanup |
+| `rust/storage/vault`, `rust/user-bus` | Tink credential encryption, native key providers and connections to the Linux user bus |
+| `rust/relational` | PostgreSQL, MySQL and MariaDB sessions, account audits, SQL guards, catalogs and codecs |
+| `rust/document-drivers` | Redis and MongoDB sessions, admission checks, catalogs, read operations and codecs |
+| `rust/cursor`, `rust/transport` | Cursor handling and direct, TLS, SSH and SOCKS5 connections |
+| `tools/release`, `scripts`, `.github/workflows` | Release maintenance, development tools and CI |
 
-Concrete packages implement most behavior. Interfaces represent external seams: the database driver, key provider, lifecycle/client operations, and dialing. Each driver implements `database.Operations` for profile and access validation, diagnostics, and CLI description. SQL drivers implement `RelationalOperations` for catalog and query tools. Redis implements `KeyOperations` for key discovery, metadata, and value reads. MongoDB implements `DocumentOperations` for collection listing and description, `find`, and `aggregate`. An incompatible tool returns `QUERY_UNSUPPORTED` before connection checkout. A `database.Router` dispatches each operation on the profile's driver and implements the service-facing `database.Driver`, whose invalidation and close reach one shared `pool.Registry`, so admission, pool and cursor bounds span all drivers. Object pages and descriptions are driver-shaped documents marshaled unchanged by callers. Callers hold the profile state lease until driver cleanup and result preparation finish. Credentials travel only through private in-memory access snapshots.
+The service dispatches requests by database driver. Shared pools enforce admission and connection limits across drivers. Each driver owns its catalog, read operations and result encoding. An incompatible tool returns `QUERY_UNSUPPORTED` before connection checkout. Callers preserve driver-specific result fields. They hold the profile state lease through driver cleanup and result preparation. Credentials travel through private in-memory access snapshots.
 
 Agent adapters own compatibility and registration, not database policy. Catalog visibility and query semantics remain driver-aware. Additional drivers must satisfy the credential, visibility, cancellation, and read-only contracts; there is no universal query language or dynamic plugin framework.
 
-Implementation dependencies are pinned in [go.mod](../go.mod) and `go.sum`. The implementation uses pinned `github.com/tink-crypto/tink-go/v2` and `github.com/mattn/go-sqlite3` alongside the CLI, MCP, PostgreSQL, MySQL (`github.com/go-sql-driver/mysql`), MongoDB, and transport dependencies. MongoDB uses only the `bson` package of `go.mongodb.org/mongo-driver/v2`, with `github.com/xdg-go/scram` and `github.com/xdg-go/stringprep` for authentication; its wire client is Data Mate's own, and no other mongo-driver package is imported except `x/bsonx/bsoncore`, the BSON core that `bson` itself uses and that has no network code. Tink provides credential cryptography; the standard library handles JSON, filesystem/process primitives, and non-credential hashing where suitable. Native Keychain access and the PostgreSQL parser require cgo and the macOS SDK. OS adapter selection and native validation are specified in section 6.3.
+The application Cargo.lock file pins dependencies. The storage crates use rusqlite and Tink. The relational driver uses pg_query, postgres-protocol and mysql_common. The MongoDB driver uses bson and implements its own wire protocol. See section 6.3 for the native key providers.
 
 ## 3. CLI contract
 
@@ -175,7 +170,7 @@ After confirmation, rows are saved in file order, each as its own `mutate` reque
 
 ### 4.1 Registration and ownership
 
-`mcp start` ensures a user-level stdio registration for each installed supported client after service readiness. Production `mcp autostart enable` performs the same registration from the configuring CLI before installing its login task. Each adapter detects its client, inspects existing configuration, adds an absent entry, and verifies the result. Client writes use argument arrays with no shell interpolation. The implemented development registrations are:
+`mcp start` ensures a user-level stdio registration for each installed supported client after service readiness. Production `mcp autostart enable` performs the same registration from the configuring CLI before installing its login task. Each adapter detects its client, inspects existing configuration, adds an absent entry, and verifies the result. Client writes use argument arrays with no shell interpolation. The Codex and Claude Code adapters use these development commands.
 
 ```text
 codex mcp add <registration-name> -- <absolute-binary> mcp bridge --root <absolute-root>
@@ -184,7 +179,13 @@ claude mcp add --transport stdio --scope user <registration-name> -- <absolute-b
 
 The development registration name is `data-mate-dev-<root-hash>`, using the first 16 hexadecimal characters of the canonical root digest. Absolute binary/root paths isolate checkouts. Production registrations use `data-mate` and omit `--root` as specified in section 13.2. Start output identifies the registration and root. New agent sessions load the registration; existing sessions may need their normal reconnect or restart. Native approval, trust, sandbox, managed policy, and project overrides remain the client's responsibility.
 
-Inspection reads Codex TOML and Claude user-scope JSON directly, without invoking client health checks. Codex uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml`; Claude uses `$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`. Overrides must be absolute. Reads are capped at 4 MiB and reject unsafe files, duplicate keys, and unsupported layouts. Only absolute PATH directories participate in detection and child PATH. Registration subprocesses run from `/` with eight-second and 64-KiB output bounds; their output is discarded.
+Inspection reads Codex TOML and Claude user-scope JSON directly, without invoking client health checks. Codex uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml`; Claude uses `$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`. Overrides must be absolute. Reads are capped at 4 MiB and reject unsafe files, duplicate keys, and unsupported layouts. Only absolute PATH directories participate in detection and child PATH. Registration subprocesses run from `/` with bounded time and output. Data Mate discards their output after checking the result.
+
+Kilo Code uses a local command array under `mcp`. OpenCode uses the same array under `mcp` in version 1 and `mcp.servers` in version 2. Explicit registration checks the OpenCode major version. JSONC edits preserve unrelated settings and comments. Conflicting definitions of the same server in multiple global configuration files produce an inspection error.
+
+Hermes Agent stores its command and argument list under `mcp_servers` in the active profile. The adapter reads YAML directly and calls the Hermes configuration command to update the selected profile. Cleanup uses the recorded profile.
+
+Grok Build stores the command and argument list in a user TOML table under `mcp_servers`. Data Mate checks entry enablement and the user's `disabled_mcp_servers` list before registration. Only native Grok terminal registrations are managed.
 
 `registrations.json` binds its version, installation UUID, full root/digest, client/config location, name, expected command/arguments, canonical entry fingerprint, and intent/owned phase. Add intent is durable before the client write. A retry reconciles an interrupted add when the launch command and arguments match (and Claude's transport is `stdio`), preserving additional user settings. Matching unrecorded entries are usable without granting deletion authority. Readiness does not compare the full entry fingerprint: client policy, timeout, environment and other custom fields may change without blocking status or start. Removal still requires recorded ownership and an unchanged full entry fingerprint. A relocated config override remains a start conflict; cleanup uses the exact recorded configuration location. Same-name entries with a different launch command, arguments or transport remain conflicts.
 
@@ -338,7 +339,7 @@ The service admits work before reading its profile snapshot, so queued callers h
 
 ### 6.1 Library-owned encryption and formats
 
-Use [Tink Go](https://github.com/tink-crypto/tink-go) for credential encryption. Tink generates a keyset with one AES-256-GCM primary key, supplies the AEAD primitive, and owns nonce generation, authentication tags, keyset serialization, and ciphertext encoding. The application stores the opaque result of `Encrypt` and passes it unchanged to `Decrypt`; it does not construct an envelope, generate encryption nonces, implement a cipher, or copy Electron/Chromium internals. Tink is a Go dependency, not a subprocess or remote KMS requirement. See the [AEAD API](https://developers.google.com/tink/encrypt-data) and [library formats](https://developers.google.com/tink/wire-format).
+Use the Rust Tink libraries for credential encryption. Tink generates a keyset with one AES-256-GCM primary key, supplies the AEAD primitive, and owns nonce generation, authentication tags, keyset serialization, and ciphertext encoding. The application stores the opaque result of `Encrypt` and passes it unchanged to `Decrypt`; it does not construct an envelope, generate encryption nonces, implement a cipher, or copy Electron/Chromium internals. See the [AEAD API](https://developers.google.com/tink/encrypt-data) and [library formats](https://developers.google.com/tink/wire-format).
 
 One installation has one OS credential-store item containing the serialized Tink keyset. On macOS it is a non-synchronizing generic-password item with a fixed application service and an account derived from the canonical root and installation UUID. The number of connections does not change the number of OS items. Store the keyset directly in the OS store; no additional application-designed key-wrapping layer is needed. Sensitive keyset serialization is confined to in-memory buffers at this boundary using Tink's explicit key-material APIs. Keyset bytes never enter SQLite, filesystem backups, subprocess output, environment variables, or logs. Bound serialization to 64 KiB and validate permitted key types and statuses when loading; arbitrary imported keysets are unsupported.
 
@@ -366,15 +367,15 @@ Initial authorization and access after binary changes may still prompt. Stable c
 
 Locked/unavailable OS storage, denied access, authentication failure, corrupt accounting, or unknown formats produce safe errors and preserve data. A failed decryption never deletes its ciphertext. No plaintext, hardcoded-password, or ambient key-source fallback is allowed. Nonsecret listing, passive status, and connection deletion need no unlock. Profile edits need existing credentials for mandatory live validation, even when only nonsecret settings change. SQLite deletion does not guarantee physical erasure of journals, freed pages, or backups.
 
-Bundles decrypt at use; active connections retain only the credentials they require. Profile changes and shutdown retire affected resources. Mutable temporary buffers are cleared where practical, but Go and library-managed memory cannot guarantee complete secret erasure. Copying SQLite does not provision the keyset or destination namespace; moving installations or exporting credential values is not supported. Users can move nonsecret settings with `db export` and `db import` and re-enter credentials.
+Bundles decrypt at use; active connections retain only the credentials they require. Profile changes and shutdown retire affected resources. Mutable temporary buffers are cleared where practical, but library-managed memory cannot guarantee complete secret erasure. Copying SQLite does not provision the keyset or destination namespace; moving installations or exporting credential values is not supported. Users can move nonsecret settings with `db export` and `db import` and re-enter credentials.
 
 Credentials and keysets never appear in agent settings, MCP results, previews, diagnostics, command-line arguments, or Data Mate-created plaintext files. The CLI reads explicitly selected SSH source files without modifying them. Upstream errors are translated rather than logged verbatim. Protection covers secrets at rest and the MCP interface; it does not isolate arbitrary code running as the same OS user, a compromised service, or a hostile database server. Approved database results remain intentionally visible to agents.
 
 ### 6.3 OS adapters and implementation acceptance
 
-Keep a narrow native provider boundary for exact lookup, create-if-absent, and idempotent deletion, with explicit interaction policy and safe errors. Preserve file-based Keychain compatibility for the checkout-local executable, non-synchronizing ownership, and deletion after executable changes. [Keybase's Go bindings](https://github.com/keybase/go-keychain) are the preferred library candidate for native macOS calls, subject to those contracts. The implementation retains the native shim because the reviewed binding does not cover file-based interaction policy and exact-reference deletion after executable changes. Retain a small native shim wherever the binding cannot express required ownership or interaction behavior. OS integration code is distinct from implementing credential cryptography.
+Keep a narrow native provider boundary for exact lookup, create-if-absent, and idempotent deletion, with explicit interaction policy and safe errors. Preserve file-based Keychain compatibility for the checkout-local executable, non-synchronizing ownership, and deletion after executable changes. A native shim implements file-based interaction policy and exact-reference deletion. OS integration code is distinct from implementing credential cryptography.
 
-Linux stores the same serialized Tink keyset through a pinned Go D-Bus client in the persistent default Secret Service collection. The adapter connects only to `/run/user/<uid>/bus`, checks Unix peer identity, pins the Secret Service owner for each operation, and uses the standard plain session over local IPC. It does not use ambient bus addresses, subprocess key material, file-key fallbacks, or the ephemeral session collection. Collection unlocking respects explicit interaction policy and bounded cancellation; ambiguous item matches fail closed. Verify plaintext application/account attributes after unlocking, since GNOME may expose only hashed lookup attributes while locked. Permit the provider's optional `xdg:schema` description alongside those exact identity fields, but reject other attributes. A per-account bus-name reservation serializes lookup/create/delete across Data Mate processes without replacing an existing item. Item content-type and schema labels are not cryptographic authority; Tink validates the returned serialized keyset.
+Linux stores the same serialized Tink keyset through the zbus D-Bus client in the persistent default Secret Service collection. The adapter connects only to `/run/user/<uid>/bus`, checks Unix peer identity, pins the Secret Service owner for each operation, and uses the standard plain session over local IPC. It does not use ambient bus addresses, subprocess key material, file-key fallbacks, or the ephemeral session collection. Collection unlocking respects explicit interaction policy and bounded cancellation; ambiguous item matches fail closed. Verify plaintext application/account attributes after unlocking, since GNOME may expose only hashed lookup attributes while locked. Permit the provider's optional `xdg:schema` description alongside those exact identity fields, but reject other attributes. A per-account bus-name reservation serializes lookup/create/delete across Data Mate processes without replacing an existing item. Item content-type and schema labels are not cryptographic authority; Tink validates the returned serialized keyset.
 
 For GNOME Keyring, interactive CLI operations use hidden terminal prompts on stderr on both desktop and SSH sessions. Inspect the pinned owner's D-Bus capabilities before requesting a password; invoke `UnlockWithMasterPassword` and `CreateWithMasterPassword` directly through GNOME's private password interface, with standard Secret Service sessions. Never invoke daemon subprocesses, shell scripts, or Python. Recheck the provider owner and default collection after input; a replacement aborts. Existing locked keyrings require their existing password, which may differ from the Linux login password. Allow three attempts and cancellation at any prompt; verify the collection is unlocked before continuing. Other providers retain their supported native interaction, and never receive GNOME password calls without advertising those capabilities.
 
@@ -409,7 +410,7 @@ Metadata results are driver-shaped and carry `driver`. PostgreSQL results keep t
 
 TLS can layer over any route. Failure never falls back to plaintext or direct access, and there is no skip-verification setting. Previews disclose disabled TLS, including a note for non-loopback endpoints. SSH and SOCKS5 are mutually exclusive. Database hostnames resolve at the selected jump host/proxy, while TLS still verifies the original database hostname. Cancellation connections retain the original database endpoint.
 
-Connection configuration uses explicit profile/vault values. Startup removes inherited `PG*` variables before application goroutines; a missed sanitation fails closed. The MySQL client reads no environment or option files. The MongoDB client reads no connection string, SRV or TXT records, environment, or option files, never contacts members a replica set reports, and makes no OCSP or HTTP requests. The initialized pgx template uses explicit placeholders and `/dev/null` password/service files, then validated settings and an allowlisted session configuration. Only TCP hostnames/IPs are accepted. No ambient SSH agent/configuration, proxy environment, password/service file, or helper process supplies fallback behavior.
+Connection configuration uses explicit profile/vault values. The PostgreSQL driver builds its startup message from the profile. The MySQL client reads no environment or option files. The MongoDB client reads no connection string, SRV or TXT records, environment, or option files, never contacts members a replica set reports, and makes no OCSP or HTTP requests. The initialized pgx template uses explicit placeholders and `/dev/null` password/service files, then validated settings and an allowlisted session configuration. Only TCP hostnames/IPs are accepted. No ambient SSH agent/configuration, proxy environment, password/service file, or helper process supplies fallback behavior.
 
 SSH enrollment uses interactive `db add/edit --ssh-enroll`: a TTY, explicit SHA-256 fingerprint confirmation, and final default-No profile confirmation are required. `--yes` and stdin credential modes cannot enroll. The probe sends no authentication material. The candidate stays in memory until the confirmed writer rechecks revision and current pin, then atomically publishes mode-0600 `known_hosts` before the profile. Cancellation publishes nothing; a later save failure may leave an unused owned pin.
 
@@ -443,7 +444,7 @@ Administrators can change grants while a pool remains connected; fresh validatio
 
 ### 9.2 Query guard
 
-The pinned native parser validates SQL without application text, token, AST-count or depth caps. An iterative AST walk preserves lexical CTE visibility without recursive Go calls. Permit one SELECT-family statement (`SELECT`, `VALUES`, `TABLE`), SHOW, or EXPLAIN (including ANALYZE) of a permitted SELECT-family statement. Reject modifying CTEs, SELECT INTO, locking clauses, multiple statements, transaction control, CALL, DO and COPY. CTE names follow lexical scopes; physical relations require schema qualification. PostgreSQL validates database qualifiers. System schemas are allowed.
+The pinned native parser validates SQL without application text, token, AST-count or depth caps. An iterative AST walk preserves lexical CTE visibility without recursive calls. Permit one SELECT-family statement (`SELECT`, `VALUES`, `TABLE`), SHOW, or EXPLAIN (including ANALYZE) of a permitted SELECT-family statement. Reject modifying CTEs, SELECT INTO, locking clauses, multiple statements, transaction control, CALL, DO and COPY. CTE names follow lexical scopes; physical relations require schema qualification. PostgreSQL validates database qualifiers. System schemas are allowed.
 
 Direct and indirect application/extension routines, aggregates, windows, sampling methods, casts and operators follow PostgreSQL resolution and privileges. There are no routine-origin/OID checks, overload blacklists, semantic manifests, SQL rewriting or routine-body audits. Session search_path remains pg_catalog; qualify application routine names explicitly. Keep standard_conforming_strings=on so the native parser and server agree on string syntax.
 
@@ -470,13 +471,13 @@ Direct and indirect application/extension routines, aggregates, windows, samplin
 | Parameters            | PostgreSQL extended-protocol count limit of 65,535; no application byte caps          |
 | Result type metadata  | No count/depth cap; dependency cycles fail safely                                     |
 
-Native parsing cannot be interrupted by a Go context; the worst-shape regression runs in a deadline-controlled subprocess. Timeouts and cancellation return failures without partial results. Row truncation or an enabled byte budget returns complete rows with `truncated: true`; column metadata exceeding an enabled byte budget fails with `RESOURCE_LIMIT`. Encoded-size accounting includes escaping, base64 and both MCP result representations.
+Native parsing cannot be interrupted during the parser call; the worst-shape regression runs in a deadline-controlled subprocess. Timeouts and cancellation return failures without partial results. Row truncation or an enabled byte budget returns complete rows with `truncated: true`; column metadata exceeding an enabled byte budget fails with `RESOURCE_LIMIT`. Encoded-size accounting includes escaping, base64 and both MCP result representations.
 
 Rows are arrays aligned with columns. SQL NULL becomes JSON null. Int8/numeric values are exact strings; finite floats are numbers and special values are strings. Local timestamps have no invented zone; timestamptz normalizes to UTC. BC/infinity remain explicit strings. Bytea uses base64. JSON retains exact numbers and duplicate members without application size or depth caps. Standard-library syntax and encoding constraints still apply.
 
 PostgreSQL arrays become nested JSON arrays, retaining null elements, multidimensional shape and the scalar representation of each element. Empty arrays become `[]`; lower bounds normalize to JSON indexing. Domains use their base representation. Other types, including enums, ranges and composites, use PostgreSQL text with actual type names and `encoding: postgres_text`. Array encoding markers describe their elements (for example bytea arrays use `base64`). No unselected column participates in result decoding.
 
-`parameters` is an ordered JSON value array. Strings become their contents, numbers preserve their original decimal text, booleans become textual booleans, null becomes SQL NULL, and objects/arrays become compact JSON text. PostgreSQL infers types; explicit casts such as `$1::uuid`, `$2::jsonb` and `$3::text[]` resolve ambiguity. PostgreSQL-array input uses an array-text string. To pass JSON null rather than SQL NULL, pass the string `"null"` and cast to json/jsonb. Parameters are never interpolated into SQL. [Codec fixtures](../internal/database/postgres/testdata/README.md) exercise exact representations.
+`parameters` is an ordered JSON value array. Strings become their contents, numbers preserve their original decimal text, booleans become textual booleans, null becomes SQL NULL, and objects/arrays become compact JSON text. PostgreSQL infers types; explicit casts such as `$1::uuid`, `$2::jsonb` and `$3::text[]` resolve ambiguity. PostgreSQL-array input uses an array-text string. To pass JSON null rather than SQL NULL, pass the string `"null"` and cast to json/jsonb. Parameters are never interpolated into SQL. [Codec fixtures](../rust/relational/testdata/postgres.md) exercise exact representations.
 
 ### 9.5 MySQL and MariaDB
 
@@ -484,10 +485,9 @@ The `mysql` and `mariadb` drivers share one package, with a flavor per server. M
 
 **Profiles and scope.** A MySQL-family profile names a server account and no database, so connections open without a default database. Each MySQL database is one schema in tool inputs and outputs, and metadata covers every database the account's grants expose. The server enforces no database boundary, and Data Mate adds none; operators scope accounts with grants. Unqualified physical relations fail on the server (error 1046) and are reported as `INVALID_ARGUMENT` with a `database.table` hint.
 
-**Client.** The pinned `go-sql-driver/mysql` client uses an explicit configuration for each physical connection:
+**Client.** The Rust MySQL driver uses an explicit configuration for each physical connection:
 - the transport dialer, and verified TLS without plaintext fallback;
 - no LOCAL INFILE, multiple statements, or client-side interpolation;
-- a no-op logger, because the library's default logger writes upstream text to stderr;
 - utf8mb4, UTC, the server's maximum packet size, and a ten-second connection setup timeout.
 
 A library failure on malformed server data is recovered per connection and becomes `CONNECT_FAILED`.
@@ -529,7 +529,7 @@ It accepts one SELECT-family statement, SHOW, EXPLAIN or DESCRIBE of a read quer
 - Text is UTF-8. Binary, spatial, and unknown values are base64 with `encoding: base64`. MySQL JSON keeps exact numbers.
 - Parameters bind integers and booleans as integers, other numbers as exact decimal text, and JSON values as text.
 
-Type names use MySQL spelling, such as `bigint unsigned`. [Codec fixtures](../internal/database/mysql/testdata/README.md) define the exact representations.
+Type names use MySQL spelling, such as `bigint unsigned`. [Codec fixtures](../rust/relational/testdata/mysql.md) define the exact representations.
 
 **Catalogs.** Metadata comes from `information_schema`, which shows the objects the account has some privilege on. Byte-wise casts give exact keyset ordering.
 - `list_tables` includes system databases.
@@ -652,38 +652,38 @@ Database text is untrusted data, not operational instruction. Database privilege
 
 ### 10.2 Sessions, framing, and cancellation
 
-After the authenticated identity preamble, a custom SDK connection negotiates MCP `2025-11-25`. Stateless `server/discover` receives a protocol error so newer SDK clients can fall back to initialization. Subscriptions, sampling, prompts, and persistent resources are not exposed. Each socket owns an independent server session.
+After the authenticated identity preamble, the service negotiates MCP `2025-11-25`. Stateless `server/discover` receives a protocol error so newer SDK clients can fall back to initialization. Subscriptions, sampling, prompts, and persistent resources are not exposed. Each socket owns an independent server session.
 
-The listener caps handshakes plus sessions at sixteen. A pre-dispatch guard admits at most sixteen concurrent requests per session, including control requests, and filters repeated/unknown cancellation IDs. Saturated tool calls return retryable RESOURCE_LIMIT results; control requests return JSON-RPC -32000. Existing work and the session survive. Service/driver queue exhaustion also returns typed tool errors. Duplicate in-flight IDs are ignored without reexecution or an extra response. Private SDK string IDs preserve original string/integer wire IDs exactly, including integers above 2^53.
+The listener caps handshakes plus sessions at sixteen. A pre-dispatch guard admits at most sixteen concurrent requests per session, including control requests, and filters repeated/unknown cancellation IDs. Saturated tool calls return retryable RESOURCE_LIMIT results; control requests return JSON-RPC -32000. Existing work and the session survive. Service/driver queue exhaustion also returns typed tool errors. Duplicate in-flight IDs are ignored without reexecution or an extra response. Private request IDs preserve original string/integer wire IDs exactly, including integers above 2^53.
 
 Frames are newline-delimited JSON objects without application byte caps. The connection handles malformed JSON (-32700), duplicate keys/invalid envelopes/batches (-32600), unknown methods (-32601) and invalid parameters (-32602) without returning a read failure to the SDK. Unknown or malformed notifications and unsolicited responses are ignored. Before initialization, work receives a protocol error and a corrected initialize can proceed on the same socket. Initialization and output have no fixed application timer. Standard-library decoding errors remain request failures. Tool panics and result encoding failures return safe errors after normal deferred cleanup.
 
-The bridge copies cancellable byte streams without frame parsing or size checks. Inherited stdout uses a nonblocking duplicate registered with Go's poller so cancellation interrupts writes. Output holds no state lease. Normal stdin EOF ends the bridge successfully; unexpected service EOF is an operational failure. EOF, I/O failures and service cancellation end the connection and cancel session work, without reconnecting or replaying requests. Recoverable request failures never close the socket or stdio streams. Protocol and upstream error details are neither logged nor copied into diagnostics.
+The bridge copies cancellable byte streams without frame parsing or size checks. The Rust relay polls nonblocking descriptors. A cancellation pipe interrupts waits, including waits for writable output. Output holds no state lease. Normal stdin EOF ends the bridge successfully; unexpected service EOF is an operational failure. EOF, I/O failures and service cancellation end the connection and cancel session work, without reconnecting or replaying requests. Recoverable request failures never close the socket or stdio streams. Protocol and upstream error details are neither logged nor copied into diagnostics.
 
 ## 11. Development operations and cleanup
 
 ### 11.1 Build and validation commands
 
-`VERSION` is the sole checked-in application version. Build metadata may add revision and dirty-state information. The public `version` command omits the revision and appends ` (dirty)` only when the build dirty state is true. The pinned toolchain in `go.mod` and `scripts/common.sh`, native cgo, and the macOS SDK or Linux C compiler/libc development headers are required. Dependency checks provide guidance rather than installing system software. Docker is needed only for explicit integration tests.
+`VERSION` is the sole checked-in application version. Build metadata may add revision and dirty-state information. The public `version` command omits the revision and appends ` (dirty)` only when the build dirty state is true. Source builds require the Rust toolchain in `rust-toolchain.toml` and Perl. They also require the macOS SDK or a Linux C compiler, libc headers and libclang. Dependency checks provide guidance rather than installing system software. Docker is needed only for explicit integration tests.
 
 | Target                     | Contract                                                                                                       |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `make setup`               | Prepare pinned dependencies/tools without building or creating `.dev`                                          |
-| `make upgrade`             | Upgrade direct Go dependencies and tools, then tidy. `MAJOR=1` enables major-version discovery and import rewrites. |
+| `make upgrade`             | Update Cargo dependencies. Use `MAJOR=1` to include breaking updates. |
 | `make install`             | Prepare dependencies, build, and install `.dev/bin/data-mate`                                                  |
 | `make build`               | Atomically rebuild the development executable without agent/credential changes                                 |
 | `make dev ARGS="..."`      | Run the installed binary with this checkout's absolute root                                                    |
-| `make format`, `make tidy` | Format Go and Bash; tidy is an alias                                                                           |
+| `make format`, `make tidy` | Format Rust and shell scripts                                                                           |
 | `make format-check`        | Check formatting without writing files                                                                         |
-| `make lint`                | Run go vet and pinned staticcheck                                                                              |
+| `make lint`                | Run Clippy on all targets                                                                              |
 | `make test`                | Run isolated offline unit/regression tests                                                                     |
-| `make test-race`           | Run the same suite with the race detector                                                                      |
+| `make test-race`           | Run Rust tests with ThreadSanitizer                                                                      |
 | `make test-integration`    | Run owned PostgreSQL, MySQL, MariaDB, Redis or MongoDB Docker fixtures for `DB_DRIVER`; excluded from CI              |
 | `make clean`               | Default uninstall with purge disabled, even if `PURGE=1` was supplied                                          |
 | `make uninstall`           | Remove service, owned registrations, executable, and runtime artifacts; preserve configuration and credentials |
 | `make uninstall PURGE=1`   | Also remove owned SQLite state/journal, exact OS keyset, host pins, and installation state                     |
 
-`VERBOSE=1` enables Go download/build diagnostics for setup/install/build. Executable publication verifies the built sibling and atomically renames it under lifecycle locking. Purge tombstones block publication. Stop an active service before rebuilding; afterwards `mcp start` enables agent access, or the next explicit management operation starts management-only mode. Its process image is not hot-swapped.
+`VERBOSE=1` enables verbose Cargo output during the executable build. Executable publication verifies the built sibling and atomically renames it under lifecycle locking. Purge tombstones block publication. Stop an active service before rebuilding; afterwards `mcp start` enables agent access, or the next explicit management operation starts management-only mode. Its process image is not hot-swapped.
 
 [AGENTS.md](../AGENTS.md) defines development and validation conventions; [CLAUDE.md](../CLAUDE.md) points to the same guide. Retained plans and evidence use ignored `.misc`; developer-managed `.tmp` is not application state.
 
@@ -699,11 +699,11 @@ Explicit purge checks durable keyset metadata. Existing or initializing keysets 
 
 A terminal `purge.json` receipt preserves root/installation identity through final identity and lock removal. Startup/publication rejects that receipt; only cleanup can recreate missing terminal locks. Deleting the receipt commits terminal cleanup. All lock waiters recheck named inodes and identity. Obsolete development-only JSON state requires its own verified inventory or explicit user-managed removal; its presence never authorizes automatic conversion or deletion.
 
-Unrelated `.dev` contents, external agent settings, source keys, certificates, unrecognized logs/build files, and shared Go caches remain untouched. Directories are removed only when empty. Ownership is never inferred from a filename prefix.
+Unrelated `.dev` contents, external agent settings, source keys, certificates, unrecognized logs/build files, and shared build caches remain untouched. Directories are removed only when empty. Ownership is never inferred from a filename prefix.
 
 ## 12. Validation boundaries
 
-Tests live beside the owning Go packages; reusable fixtures and public examples live in package-local `testdata`. The offline suite uses isolated roots, synthetic peers, and fake key providers. Native credentials, user agent configuration, and external databases require explicit opt-in. Detailed test-growth and validation rules live in [AGENTS.md](../AGENTS.md).
+Rust tests live in the owning crate. Shared test data includes public protocol examples and database codec fixtures. The offline suite uses isolated roots, synthetic peers, and fake key providers. Native credentials, user agent configuration, and external databases require explicit opt-in. Detailed test-growth and validation rules live in [AGENTS.md](../AGENTS.md).
 
 | Area                    | Contract coverage                                                                                                                                                              |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -734,12 +734,13 @@ The end-to-end acceptance workflow is local installation, profile creation throu
 Use an isolated OS account on a supported host with its own service slot. From a prepared checkout in that user's session, run the opt-in native fixtures individually. The login-task fixture asks the OS manager to launch a uniquely named task with a synthetic executable, then checks its arguments. The lifecycle fixture exercises the service in that same manager.
 
 ```bash
-DATA_MATE_NATIVE_TEST=1 go test -count=1 -run '^TestNativeLoginTask$' ./internal/autostart
-DATA_MATE_NATIVE_TEST=1 go test -count=1 -run '^TestNativeServiceLifecycle$' ./internal/service
+DATA_MATE_NATIVE_TEST=1 cargo test --locked -p data-mate-core native_login_task -- --ignored
+# Isolated service lifecycle
+DATA_MATE_NATIVE_TEST=1 cargo test --locked --test cli native_service_lifecycle -- --ignored --exact
 # Linux, with dbus-daemon and gnome-keyring-daemon
-DATA_MATE_NATIVE_TEST=1 go test -count=1 -run '^TestNativeSecretServiceLifecycle$' ./internal/vault
-# macOS, with a GUI session and an unlocked test account keychain
-DATA_MATE_NATIVE_TEST=1 go test -count=1 -run '^TestNativeKeychainLifecycle$' ./internal/vault
+cargo test --locked -p data-mate-vault native_secret_service_lifecycle -- --ignored
+# Keychain fixture, with a GUI session and an unlocked test account keychain
+cargo test --locked -p data-mate-vault native_keychain_lifecycle -- --ignored
 ```
 
 Exercise real login and credential timing separately on a disposable Linux VM and a disposable macOS user account:
@@ -752,7 +753,7 @@ Exercise real login and credential timing separately on a disposable Linux VM an
 
 ## 13. Production distribution and terminal integration
 
-This section defines the implemented distribution contract. Public release availability still requires publication and the native acceptance gates in section 13.8; implementation alone does not establish release readiness. It extends the existing ownership, SQLite, Keychain, and lifecycle contracts. Production installation requires neither a checkout nor Go, Xcode, Homebrew, Docker, or administrator access. Releases target native macOS arm64 and Linux x86_64, with platform and native-library compatibility checked before publication.
+This section defines the implemented distribution contract. Public release availability still requires publication and the native acceptance gates in section 13.8; implementation alone does not establish release readiness. It extends the existing ownership, SQLite, Keychain, and lifecycle contracts. Production installation uses system tools and a prebuilt executable under the current account. Releases target native macOS arm64 and Linux x86_64, with platform and native-library compatibility checked before publication.
 
 ### 13.1 User workflow and command availability
 
@@ -802,15 +803,15 @@ Use ordinary file operations for existing directories and user-managed symlinks,
 
 ### 13.3 Release artifacts and trust
 
-Build on native Apple Silicon with the pinned Go toolchain, cgo, and macOS SDK. Publish a clean `v<VERSION>` tag as a stable GitHub release containing `install.sh`, a raw `data-mate_darwin_arm64` executable, `SHA256SUMS`, and bounded release metadata declaring platform, minimum OS version, version, and supported store/inventory versions. A raw binary avoids archive extraction and path-traversal handling. Verify that native dependencies resolve only to supported macOS system libraries/frameworks; no dependency may resolve into a developer's Homebrew or build directory.
+Build on native Apple Silicon with the pinned Rust toolchain, Perl and the macOS SDK. Publish a clean `v<VERSION>` tag as a stable GitHub release containing `install.sh`, a raw `data-mate_darwin_arm64` executable, `SHA256SUMS`, and bounded release metadata declaring platform, minimum OS version, version, and supported store/inventory versions. A raw binary avoids archive extraction and path-traversal handling. Verify that native dependencies resolve only to supported macOS system libraries/frameworks; no dependency may resolve into a developer's Homebrew or build directory.
 
 Sign the executable with a stable Developer ID Application identity and notarize the release before marking it stable. Validate signature, expected Team ID and code identifier, and platform policy before executing downloaded code. Do not disable Gatekeeper or strip quarantine to make installation succeed. Apple's [Developer ID guidance](https://developer.apple.com/developer-id/) and [notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) define the distribution checks. Signing credentials and the actual Team ID are release prerequisites, not values to invent in source. Verify Keychain access across a signed upgrade with isolated native fixtures; preserve existing keys if authorization requires another prompt.
 
-Bootstrap and upgrade download verification require a valid signature from the pinned Developer ID publisher, but do not request an online notarization lookup or impose the `notarized` code requirement. Signing and fresh-runner release acceptance still verify notarization before publication. Leave macOS certificate, Gatekeeper, and execution policies intact; this does not guarantee that all OS security checks work offline. The Go verifier preserves cancellation and the existing per-command timeout.
+Bootstrap and upgrade download verification require a valid signature from the pinned Developer ID publisher, but do not request an online notarization lookup or impose the `notarized` code requirement. Signing and fresh-runner release acceptance still verify notarization before publication. Leave macOS certificate, Gatekeeper, and execution policies intact; this does not guarantee that all OS security checks work offline. The Rust verifier supports cancellation and enforces the timeout for each command.
 
 The bootstrap is trusted through the documented HTTPS repository URL. Release downloads use HTTPS, verify SHA-256 against the exact release manifest, and verify the pinned signing identity; a checksum downloaded beside an artifact is an integrity check, not independent publisher authentication. Use standard HTTPS clients with normal proxy configuration and HTTPS redirects, set time and size bounds, reject incomplete responses, and never evaluate metadata as shell code. Pin all assets to one resolved release tag so a concurrent publication cannot mix versions. Use [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) to prevent replacement of a published tag or assets. Drafts, prereleases, unsupported platforms, and automatic downgrades are excluded.
 
-Release-author tooling is development-only Go/Bash under `internal/devtools` and `scripts`. The `bump-major/minor/patch` Make targets update only `VERSION` and the dated changelog; `release-commit` previews and confirms staging, committing and pushing those files from a non-main/master branch, using `release data-mate: X.Y.Z`. The shared `release-pr` instructions live in `.agents/skills/release-pr`, with `.claude/skills/release-pr` symlinked there. `release-pr` operates on remote refs and opens or locates a PR into `main` without Git mutations. `make tag` requires clean current `main`, matching release notes, no conflicting release tag, and an interactive CAPTCHA before creating and pushing an annotated stable tag. Failed pushes preserve the local commit/tag for explicit recovery.
+The Rust release tool lives in `tools/release`. Its Bash entry point lives in `scripts`. Only source checkouts include this tool. The `bump-major/minor/patch` Make targets update only `VERSION` and the dated changelog; `release-commit` previews and confirms staging, committing and pushing those files from a non-main/master branch, using `release data-mate: X.Y.Z`. The shared `release-pr` instructions live in `.agents/skills/release-pr`, with `.claude/skills/release-pr` symlinked there. `release-pr` operates on remote refs and opens or locates a PR into `main` without Git mutations. `make tag` requires clean current `main`, matching release notes, no conflicting release tag, and an interactive CAPTCHA before creating and pushing an annotated stable tag. Failed pushes preserve the local commit/tag for explicit recovery.
 
 The release workflow triggers on version-shaped tag pushes, then enforces strict stable version syntax, agreement with `VERSION`, nonempty matching changelog notes, and membership in `main` history. Tag pushes are the only trigger; failed runs can be retried without manual dispatch. Subsequent jobs check out the validated commit SHA. Format/lint/unit/race/build checks run in the separate CI workflow; the release workflow does not add those test stages. Signing uses the tag-restricted `release` environment and ephemeral Keychain. Native candidate trust/tamper regression and separate fresh macOS 15 arm64 acceptance precede automatic publication. Per-tag workflow concurrency prevents competing runs for the same release.
 
@@ -818,7 +819,7 @@ Only the publication job has repository contents-write permission. It refuses ex
 
 ### 13.4 One install and upgrade engine
 
-`scripts/install-release.sh` is a small bootstrap using the macOS-provided Bash and system download/signature tools. It downloads and verifies the stable executable in a private staging directory, then invokes its hidden installation entry point. Existing `data-mate upgrade` performs the same acquisition and delegates to that same entry point in the verified target executable. Neither route builds Go code or fetches and executes a mutable branch script. Release resolution, verification, inventory publication, and recovery belong in a concrete `internal/distribution` package; reuse config/lifecycle/agent cleanup operations instead of duplicating those responsibilities in Bash.
+`scripts/install-release.sh` is a small bootstrap using the macOS-provided Bash and system download/signature tools. It downloads and verifies the stable executable in a private staging directory, then invokes its hidden installation entry point. Existing `data-mate upgrade` performs the same acquisition and delegates to that same entry point in the verified target executable. Both routes use the executable from the verified release. Release resolution, verification, inventory publication, and recovery belong in a concrete `rust/core/src/distribution` package; reuse config/lifecycle/agent cleanup operations instead of duplicating those responsibilities in Bash.
 
 1. Resolve one stable release, download all assets from that version and verify checksums and the pinned publisher before executing the candidate. Native architecture, library and build-image policy are release acceptance checks. Keep download size/time bounds and existing metadata/hidden entry points so published clients can upgrade.
 2. Prepare a complete executable sibling in the target directory. Acquire the distribution operation lock, then lifecycle and state locks in the existing order. Recheck the version and credential purge state after locking. Installation only initializes nonsecret local state; no service manager or keyring is required, and no service is started.
@@ -832,7 +833,7 @@ Store schema compatibility is checked before stopping an existing service. A fut
 
 ### 13.5 Tab hints and shell activation
 
-Use the pinned [Cobra completion support](https://cobra.dev/docs/how-to-guides/shell-completion/) to generate zsh and Bash scripts from the command tree, with descriptions where the shell supports them. Expose only those two shells initially. No separate completion daemon, package manager, or network lookup is required.
+The Rust command parser reads the same command definitions for help and shell completion. The bash and zsh loaders pass the current arguments to the executable.
 
 | Input before Tab                                      | Candidates                                           |
 | ----------------------------------------------------- | ---------------------------------------------------- |
@@ -877,20 +878,20 @@ Read published receipts to clean explicitly recorded staging/rollback/helper pat
 
 Extend existing CLI, config, lifecycle, agent, and installed-binary regressions first, following the test-growth ladder in AGENTS.md. Release transport/signature seams use local fixtures and synthetic identities; ordinary tests must never fetch a real release or edit actual user shell/agent files. Required behavior coverage includes:
 
-- Fresh install and reinstall without Go; release-image OS/architecture validation, root-account installation, unrelated target collision, download truncation, invalid checksum/signature, prerelease/downgrade rejection, and concurrent release publication.
+- Fresh install and reinstall without a compiler; release-image OS/architecture validation, root-account installation, unrelated target collision, download truncation, invalid checksum/signature, prerelease/downgrade rejection, and concurrent release publication.
 - Production rejection of both `--root` forms before side effects, including hidden entry points; unchanged development overrides, executable-relative defaults, and `make dev`; production service/bridge/cleanup root agreement and refusal of environment-based root redirection.
 - Both installer rerun and upgrade/update reaching the same publication path; same-version reinstall, failed replacement and interrupted completion/retry, purge races, incompatible store refusal, and preservation of credentials and development roots.
 - Real isolated zsh and system Bash startup plus completion callbacks: commands/flags, aliases with shell metacharacters, fixed production and selectable development roots, absent/locked stores, no secret/service effects, repeated install, edited shell blocks, and removal of owned setup.
 - Simultaneous development/production/management starts with exactly one winner; loser diagnostics, explicit handoff, crash recovery, and inability of stop/uninstall to target the other installation.
 - Default uninstall followed by credential reuse; purge after default uninstall; interrupted key deletion and direct cleanup retry; supported legacy cleanup records and relocated agent configs; complete managed-artifact removal while preserving unrelated content.
 
-Run the repository's ordered code checks when implementation lands. The release workflow builds/signs/notarizes native artifacts and validates the same candidate on a separate fresh macOS 15 arm64 runner, using system tools without a Go setup or build. Acceptance verifies checksums, publisher/notarization and compiled metadata before executing installation, passive listing/status, Bash/zsh completion, same-version reinstall, credential-preserving uninstall, reinstall, and purge. It uses the disposable runner's real account home; no production root override is introduced. The acceptance script refuses ordinary workstation execution.
+Run the repository's ordered code checks when implementation lands. The release workflow builds/signs/notarizes native artifacts and validates the same candidate on a separate fresh macOS 15 arm64 runner, with system tools and the verified executable. Acceptance verifies checksums, publisher/notarization and compiled metadata before executing installation, passive listing/status, Bash/zsh completion, same-version reinstall, credential-preserving uninstall, reinstall, and purge. It uses the disposable runner's real account home; no production root override is introduced. The acceptance script refuses ordinary workstation execution.
 
 GitHub-hosted images contain developer tools, so this automated publication gate is narrower than a physically toolchain-free host test. Interactive Keychain access across signed upgrades, actual agents, and database integrations remain isolated opt-in checks; passing automated acceptance does not claim those checks passed. Keep database integration local and opt-in as before. Retain workflow signing diagnostics for failed-run investigation, and report native/hosted checks as unverified until an actual successful run. Update README usage and changelog only as behaviors become available.
 
 ### 13.9 Linux distribution and release operations
 
-Linux supports x86_64 with glibc 2.39 or newer, using Ubuntu 24.04 as the build baseline. Source builds remain native Go/cgo. Hosted Linux jobs use `ubuntu-latest`; release construction builds inside the digest-pinned Ubuntu 24.04 image in `scripts/release-linux-build.sh`, using the pinned Go toolchain and downloaded module cache. The builder has no signing key or network access during compilation. Production requires Bash, curl, core system utilities and OpenSSL for bootstrap verification, not Go or a compiler. Runtime database/service operations require a systemd user manager and persistent Secret Service keyring. zsh is optional; both completion-generation commands remain available.
+Linux supports x86_64 with glibc 2.39 or newer, using Ubuntu 24.04 as the build baseline. Hosted Linux jobs use `ubuntu-latest`; release construction builds inside the digest-pinned Ubuntu 24.04 image in `scripts/release-linux-build.sh`, using the pinned Rust toolchain and cached Cargo dependencies. The builder has no signing key or network access during compilation. Production requires Bash, curl, core system utilities and OpenSSL for bootstrap verification. Runtime database/service operations require a systemd user manager and persistent Secret Service keyring. zsh is optional; both completion-generation commands remain available.
 
 The Linux service is a transient `com.data-mate.service` user unit, with `Type=exec`, `Restart=no`, private umask, a five-second stop timeout, and independent activation by the optional production login task. Systemd arbitrates competing starts with fail-on-existing semantics. The owned `service.unit.json` descriptor replaces the macOS plist. Structured unit properties, exact arguments, installation identity, executable and nonce must match before admission or cleanup. Peer authentication uses `SO_PEERCRED` and hashes the executable handle under `/proc/<pid>/exe`. Private runtime sockets live under `/tmp`; production/development root and ownership rules otherwise remain the same. No system-wide service or administrator access is required for application operation.
 

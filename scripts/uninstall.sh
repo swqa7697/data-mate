@@ -35,7 +35,7 @@ if [[ ! -x "$runner" ]]; then
   runner_dir="$(mktemp -d /tmp/data-mate-uninstall.XXXXXX)"
   trap 'rm -rf "$runner_dir"' EXIT
   runner="$runner_dir/data-mate"
-  go build -mod=readonly -trimpath -o "$runner" ./cmd/data-mate
+  "$project_dir/scripts/build-candidate.sh" "$runner" development unknown unknown
 fi
 args=(__uninstall --root "$root")
 if [[ "${PURGE:-0}" == 1 ]]; then args+=(--purge); fi

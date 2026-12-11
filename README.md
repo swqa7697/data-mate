@@ -1,7 +1,7 @@
 <h1 align="center">Data Mate</h1>
 
 <p align="center">
-  <strong>Explore PostgreSQL, MySQL, MariaDB, Redis and MongoDB from Codex or Claude Code.</strong><br />
+  <strong>Explore PostgreSQL, MySQL, MariaDB, Redis and MongoDB with your MCP client.</strong><br />
   A local CLI and <a href="https://modelcontextprotocol.io/">Model Context Protocol</a> (MCP) service for read-only database access on macOS and Linux.
 </p>
 
@@ -9,7 +9,7 @@
   <a href="https://github.com/swqa7697/data-mate/releases/latest"><img src="https://img.shields.io/github/v/release/swqa7697/data-mate" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20Silicon-000000?logo=apple&logoColor=white" alt="macOS 15+ on Apple Silicon" />
   <img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%2B%20%C2%B7%20x86__64-FCC624?logo=linux&logoColor=black" alt="Linux x86_64 on Ubuntu 24.04+" />
-  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27" />
+  <img src="https://img.shields.io/badge/Rust-1.100-black?logo=rust" alt="Rust 1.100" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license" /></a>
 </p>
 
@@ -32,7 +32,7 @@ Data Mate lets coding agents inspect relational databases with SQL, explore Redi
 | Read-only tools       | Inspect relational catalogs, run SQL reads, browse Redis keys and values, and query MongoDB collections. |
 | Protected credentials | Keep saved credentials protected with macOS Keychain or Linux Secret Service. |
 | Connection options    | Use direct TCP, verified TLS, an SSH jump host, or a SOCKS5 proxy.            |
-| Agent setup           | Register the service with installed Codex and Claude Code clients.            |
+| Agent setup           | Register the service with six supported MCP clients.            |
 | Shell completion      | Complete commands and saved aliases in Bash or zsh.                           |
 
 ## Supported databases
@@ -47,7 +47,7 @@ Data Mate lets coding agents inspect relational databases with SQL, explore Redi
 
 ## Get started
 
-Data Mate runs on **macOS 15+ on Apple Silicon** and **Linux x86_64 with glibc 2.39+** (Ubuntu 24.04+). Install [Codex](https://openai.com/codex/) or [Claude Code](https://claude.com/product/claude-code) to use its MCP tools. Choose an account with access only to the data you intend to share. See [Read-only accounts](#read-only-accounts) for each driver’s requirements.
+Data Mate runs on **macOS 15+ on Apple Silicon** and **Linux x86_64 with glibc 2.39+** (Ubuntu 24.04+). Install a supported client to use its MCP tools. Choose an account with access only to the data you intend to share. See [Read-only accounts](#read-only-accounts) for each driver’s requirements.
 
 Install the latest stable release:
 
@@ -63,11 +63,37 @@ data-mate db test analytics
 data-mate mcp start
 ```
 
-`db add` opens a form for the driver (`postgres`, `mysql`, `mariadb`, `redis`, or `mongodb`), connection details, and a hidden password. The port defaults to the driver's standard port: 5432 for PostgreSQL, 3306 for MySQL and MariaDB, 6379 for Redis, or 27017 for MongoDB. Replace `analytics` with the alias you choose. `db test` checks connectivity and authentication. For Redis it verifies the server version, standalone mode and selected database. For SQL and MongoDB it also checks read-only account privileges. Open a new Codex or Claude Code session after `mcp start` so it can load the registration. You can then ask your agent to explore the database through Data Mate.
+`db add` opens a form for the driver (`postgres`, `mysql`, `mariadb`, `redis`, or `mongodb`), connection details, and a hidden password. The port defaults to the driver's standard port: 5432 for PostgreSQL, 3306 for MySQL and MariaDB, 6379 for Redis, or 27017 for MongoDB. Replace `analytics` with the alias you choose. `db test` checks connectivity and authentication. For Redis it verifies the server version, standalone mode and selected database. For SQL and MongoDB it also checks read-only account privileges. Open a new client session after `mcp start` so it can load the registration. You can then ask your agent to explore the database through Data Mate.
+
+### MCP clients
+
+Run `data-mate mcp start` from a shell that can find your client executable. Run `data-mate mcp status --json` to check each registration.
+
+| Client | Executable | User registration |
+| --- | --- | --- |
+| Codex | `codex` | TOML in `config.toml` |
+| Claude Code | `claude` | User-scope JSON in `.claude.json` |
+| Kilo Code | `kilo` | A local server under `mcp` in the Kilo configuration |
+| OpenCode | `opencode` | A local server under `mcp.servers` in version 2 or `mcp` in version 1 |
+| Hermes Agent | `hermes` | `mcp_servers` in the active profile's `config.yaml` |
+| Grok Build | `grok` | `mcp_servers` in the terminal client's `config.toml` |
+
+Kilo Code shares its user configuration with its editor extension. For an extension-only production installation, add this entry to the Kilo user configuration. Replace `/absolute/path/to/data-mate` with the installed executable path.
+
+```json
+{
+  "mcp": {
+    "data-mate": {
+      "type": "local",
+      "command": ["/absolute/path/to/data-mate", "mcp", "bridge"]
+    }
+  }
+}
+```
 
 ### Start MCP at login
 
-Run `data-mate mcp autostart enable` once in the shell where you use Codex or Claude Code. The command registers installed clients and schedules MCP for future sessions of your OS user. To open access immediately as well, run `data-mate mcp start`. Login autostart is optional, starts disabled, and is available in production installations.
+Run `data-mate mcp autostart enable` once in the shell where you run your client. The command registers installed clients and schedules MCP for future sessions of your OS user. To open access immediately as well, run `data-mate mcp start`. Login autostart is optional, starts disabled, and is available in production installations.
 
 | Command | Effect |
 | --- | --- |
@@ -203,15 +229,43 @@ Uninstall shows what it will remove and asks for confirmation. Saved connections
 
 Run `data-mate help` for the complete command reference.
 
+## Build from source
+
+Cargo builds one executable for the CLI, the background service, and the MCP bridge.
+Existing installations use the same SQLite database and the same Tink keyset in OS secure storage.
+
+Use an Apple Silicon Mac or an x86_64 Linux system. Install rustup and Perl.
+On macOS, install the Xcode Command Line Tools.
+On Ubuntu, install `build-essential`, `libclang-dev`, and `perl`.
+The tests require Git, Python 3, and `less`. Linux tests also require `dbus-daemon`.
+
+```bash
+make install                    # Prepare the tools and install .dev/bin/data-mate
+make dev ARGS="version"         # Check the installed executable
+make format-check               # Check Rust and shell formatting
+make lint                       # Run Clippy
+make test                       # Run offline tests
+make test-race                  # Run the tests with ThreadSanitizer
+make test-integration DB_DRIVER=postgres
+```
+
+Use `make setup` to prepare the dependencies without installing Data Mate.
+The build uses the Rust version in `rust-toolchain.toml`.
+Setup also installs the test compiler and the shell formatter.
+The integration tests require Docker. Each test creates and removes its own database.
+Run `make help` to list all development commands.
+
 ## Upgrade development dependencies
 
-From the source checkout, run `make upgrade` to update direct Go dependencies and developer tools noninteractively. The command uses the version of `go-mod-upgrade` pinned in `go.mod` and finishes with `go mod tidy`.
-
-Use `make upgrade MAJOR=1` to discover new major module paths and rewrite imports. Crossing several major versions can take multiple runs. Transitive dependencies can change in either mode. Review the diff, then run `make lint` and `make test`.
+Run `make upgrade` to update both Cargo lockfiles within the dependency requirements.
+Use `make upgrade MAJOR=1` to include incompatible updates to eligible direct dependencies.
+Review the changes. Run `make lint` and `make test`.
 
 ## CI caches
 
-Pull requests targeting `main` or `dev` restore separate Go module and build caches on macOS and Linux. Creating a stable release tag such as `v1.2.3` triggers `release-cache-signal`. After that signal succeeds, `go-cache-warm` checks out the `main` revision, runs setup, lint and build, and compiles both ordinary and race tests with `make compile-tests`. The warmed caches belong to `main`, so subsequent pull requests can reuse them. Both cache workflows must be on `main` before creating the tag.
+Pull requests for `main` and `dev` can reuse the Cargo caches for their platform.
+A stable release tag starts `release-cache-signal`.
+After that workflow succeeds, `rust-cache-warm` builds and checks the trusted revision on `main`.
 
 ## License
 

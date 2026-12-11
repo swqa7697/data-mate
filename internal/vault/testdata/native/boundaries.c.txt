@@ -1,6 +1,6 @@
 // Real negative paths in an owned temporary keychain. Never lock/unlock/delete
 // the user's default keychain or change its password or authorization policy.
-#include "../../keychain_darwin.h"
+#include "../../../../rust/storage/vault/native/keychain.h"
 #include <stdio.h>
 static void wipe(unsigned char *p, size_t n) { volatile unsigned char *v=p; while(n--)*v++=0; }
 static int fail(const char *stage, OSStatus status) {fprintf(stderr,"%s: OSStatus %d\n",stage,(int)status);return 1;}

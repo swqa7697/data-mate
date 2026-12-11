@@ -1,0 +1,37 @@
+[package]
+name = "data-mate-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+jsonc-parser = { version = "=0.34.2", features = ["cst"] }
+base64 = "0.22"
+zeroize = "1"
+jsonschema = {version="0.37.4",default-features=false}
+data-mate-cursor = { path = "../cursor" }
+data-mate-document-drivers = { path = "../document-drivers" }
+data-mate-relational = { path = "../relational" }
+libc = "0.2"
+data-mate-vault = { path = "../storage/vault" }
+serde = { version = "1", features = ["derive"] }
+serde_json = {version = "1", features = ["raw_value"]}
+sha2 = { version = "0.10", features = ["asm"] }
+socket2 = "0.6"
+data-mate-storage = { path = "../storage" }
+tempfile = "3"
+toml_edit = "0.25"
+serde-saphyr = { version = "=3.0.0", default-features = false, features = ["deserialize"] }
+rsa = {version="0.9", features=["sha2"]}
+data-mate-transport = { path = "../transport" }
+object = {version="0.39", default-features=false, features=["std","read_core","elf","macho"]}
+
+reqwest = {version="0.12", default-features=false, features=["native-tls-vendored","socks"]}
+tokio = {version="1",features=["rt","net","time","macros"]}
+
+[target.'cfg(target_os="linux")'.dependencies]
+data-mate-user-bus = {path="../user-bus"}
+zbus = {version="5.13",default-features=false,features=["tokio"]}
+
+[dev-dependencies]
+russh = {version="=0.66.1",default-features=false,features=["cipher-aes-ctr","ring"]}
