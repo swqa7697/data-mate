@@ -237,6 +237,7 @@ Existing installations use the same SQLite database and the same Tink keyset in 
 Use an Apple Silicon Mac or an x86_64 Linux system. Install rustup and Perl.
 On macOS, install the Xcode Command Line Tools.
 On Ubuntu, install `build-essential`, `libclang-dev`, and `perl`.
+The libclang runtime alone lacks the Clang headers that `pg_query` needs to generate Rust bindings.
 The tests require Git, Python 3, and `less`. Linux tests also require `dbus-daemon`.
 
 ```bash

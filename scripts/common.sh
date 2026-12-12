@@ -19,20 +19,57 @@ need() {
   fi
 }
 
+# bindgen needs Clang's resource headers even when cc can find its own copies.
+check_libclang() {
+  local dir="${LIBCLANG_PATH:-}" header
+  if [[ -n "$dir" ]]; then
+    if [[ -f "$dir" ]]; then
+      dir="$(dirname "$dir")"
+    elif ! compgen -G "$dir/libclang*.so*" >/dev/null; then
+      echo 'Cannot find the libclang shared library at LIBCLANG_PATH.' >&2
+      return 1
+    fi
+  elif ! compgen -G '/usr/lib/llvm-*/lib/libclang.so*' >/dev/null &&
+    ! (ldconfig -p 2>/dev/null | awk '/libclang(-[0-9]+)?\.so/ {found=1} END {exit !found}'); then
+    echo 'Missing the libclang shared library. For a custom LLVM installation, set LIBCLANG_PATH.' >&2
+    return 1
+  fi
+  for header in "${dir:-/usr/lib}"/clang/*/include/stdbool.h \
+    /usr/lib/llvm-*/lib/clang/*/include/stdbool.h \
+    /usr/{,local/}lib{,64}/clang/*/include/stdbool.h; do
+    if [[ -r "$header" ]]; then return 0; fi
+  done
+  echo 'Missing Clang development headers (stdbool.h). The libclang runtime alone cannot generate Rust bindings for pg_query.' >&2
+  return 1
+}
+
+check_linux_build_deps() {
+  local missing=()
+  if ! "${CC:-cc}" -E -x c - >/dev/null 2>&1 <<<'#include <sys/types.h>'; then
+    echo 'Missing a working C compiler or libc development headers (sys/types.h).' >&2
+    missing+=(build-essential)
+  fi
+  check_libclang || missing+=(libclang-dev)
+  if ! command -v perl >/dev/null; then
+    echo 'Missing Perl to build the bundled OpenSSL library.' >&2
+    missing+=(perl)
+  fi
+  if ((${#missing[@]})); then
+    printf 'On Ubuntu, run sudo apt install %s\n' "${missing[*]}" >&2
+    exit 1
+  fi
+}
+
 check_build_deps() {
   need cargo 'Install the Rust toolchain from https://rustup.rs/.'
   need rustc 'Install the Rust toolchain from https://rustup.rs/.'
-  need perl 'Install Perl to build the bundled OpenSSL library.'
   if [[ "$platform" == darwin_arm64 ]]; then
+    need perl 'Install Perl to build the bundled OpenSSL library.'
     need xcrun 'Install the Command Line Tools with xcode-select --install.'
     xcrun --find clang >/dev/null
     xcrun --show-sdk-path >/dev/null
   else
-    if [[ -z "${LIBCLANG_PATH:-}" ]] && ! compgen -G '/usr/lib/llvm-*/lib/libclang.so*' >/dev/null && ! (ldconfig -p 2>/dev/null | awk '/libclang(-[0-9]+)?\.so/ {found=1} END {exit !found}'); then
-      echo 'Install the libclang development library (Ubuntu: libclang-dev), or set LIBCLANG_PATH.' >&2
-      exit 1
-    fi
-    need "${CC:-cc}" 'Install a C compiler and libc development headers (Ubuntu: build-essential).'
+    check_linux_build_deps
   fi
   rustc --version
   cargo --version

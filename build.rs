@@ -39,6 +39,12 @@ fn main() {
     }
 
     if platform.ends_with("linux-gnu") {
+        // Keep the native test CLI below the 256 MiB management peer limit
+        // without stripping the debug information needed for troubleshooting.
+        if env::var("DEBUG").as_deref() == Ok("true") {
+            println!("cargo::rustc-link-arg-bin=data-mate=-Wl,--compress-debug-sections=zlib");
+        }
+
         // Release verification permits only the baseline system libraries.
         // Link the unwinder from GCC's static archive before Rust's system libraries.
         let compiler = env::var_os("CC").unwrap_or_else(|| "cc".into());

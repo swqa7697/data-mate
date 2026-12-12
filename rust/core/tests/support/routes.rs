@@ -251,6 +251,19 @@ pub fn exercise(
             let key = host_key.public_key().to_openssh().unwrap();
             let key = key.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
             hosts = format!("[127.0.0.1]:{port} {key}\n");
+            if kind == "ssh-password" && p["driver"] == "mysql" {
+                // A write flush must preserve incoming data, including TLS tickets.
+                // Split the server greeting to exercise an unread SSH packet tail.
+                use std::io::{Read, Write};
+                let mut route =
+                    data_mate_transport::Route::connect(&profile, &secrets, hosts.as_bytes())
+                        .unwrap();
+                route.read_exact(&mut [0; 4]).unwrap();
+                route.flush().unwrap();
+                let mut protocol = [0];
+                route.read_exact(&mut protocol).unwrap();
+                assert_eq!(protocol, [10]);
+            }
         } else {
             profile["transport"]["proxy"] = json!({"kind":"socks5","host":"127.0.0.1","port":port});
             if kind == "socks-auth" {

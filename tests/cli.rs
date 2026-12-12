@@ -175,7 +175,12 @@ fn native_service_lifecycle() {
     }
     let cleanup = Cleanup(&f);
     let status: Value = serde_json::from_slice(&start.stdout).unwrap();
-    assert_eq!(status["mcp_enabled"], true);
+    assert_eq!(
+        status["mcp_enabled"],
+        true,
+        "{status}: {}",
+        String::from_utf8_lossy(&start.stderr)
+    );
     let conflict = other.run(&other.bin, &["mcp", "start"], 1);
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("owned by"));
     let mut cmd = f

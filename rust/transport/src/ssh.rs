@@ -1,7 +1,31 @@
 use super::{Endpoint, Error};
 use serde_json::Value;
 use ssh2::{Channel, Session};
-use std::{collections::HashSet, net::TcpStream};
+use std::{
+    collections::HashSet,
+    io::{self, Read, Write},
+    net::TcpStream,
+};
+
+pub(super) struct Tunnel(Channel);
+
+impl Read for Tunnel {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for Tunnel {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        // Blocking channel writes send immediately. Channel::flush calls
+        // libssh2_channel_flush_ex, which discards unread incoming packets.
+        Ok(())
+    }
+}
 
 enum Method<'a> {
     Password(&'a str),
@@ -44,7 +68,7 @@ pub(super) fn forward(
     raw: TcpStream,
     target: Endpoint<'_>,
     login: Login<'_>,
-) -> Result<Channel, Error> {
+) -> Result<Tunnel, Error> {
     let mut session = Session::new().map_err(|_| Error::Connection)?;
     session.set_tcp_stream(raw);
     session.handshake().map_err(|_| Error::Connection)?;
@@ -62,6 +86,7 @@ pub(super) fn forward(
     }
     session
         .channel_direct_tcpip(target.host, target.port, None)
+        .map(Tunnel)
         .map_err(|_| Error::Connection)
 }
 
