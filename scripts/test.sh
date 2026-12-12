@@ -11,7 +11,7 @@ for option in "$@"; do
     setup_race_compiler
     export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Zsanitizer=thread"
     export RUSTDOCFLAGS="${RUSTDOCFLAGS:+$RUSTDOCFLAGS }-Zsanitizer=thread"
-    export CARGO_TARGET_DIR="$project_dir/.target/race"
+    export CARGO_TARGET_DIR="$project_dir/.dev/target/race"
     host="$(rustc -vV | awk '/^host:/ {print $2}')"
     args+=(-Zbuild-std --target "$host")
     ;;

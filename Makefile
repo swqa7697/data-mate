@@ -23,7 +23,7 @@ build: ## Build the Rust executable and atomically install .dev/bin/data-mate
 dev: ## Run the installed binary (ARGS="help")
 	@"$(CURDIR)/.dev/bin/data-mate" --root "$(CURDIR)/.dev/data-mate" $(ARGS)
 
-uninstall: ## Remove this installation; PURGE=1 also removes profiles, credentials and .target/
+uninstall: ## Remove this installation; PURGE=1 also removes profiles, credentials and .dev/target/
 	@./scripts/uninstall.sh
 
 clean: ## Alias for uninstall without purge

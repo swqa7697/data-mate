@@ -8,7 +8,7 @@
 
 ### Changed
 
-- Store Cargo build artifacts in `.target/` at the repository root by default. `make uninstall PURGE=1` now removes this cache. `make clean` and `make uninstall` keep it.
+- Store Cargo build artifacts in `.dev/target/` by default. `make uninstall PURGE=1` now removes this cache. `make clean` and `make uninstall` keep it.
 
 ## [1.1.0] - 2026-12-01
 

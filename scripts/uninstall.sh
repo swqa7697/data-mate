@@ -11,13 +11,12 @@ esac
 purge_checkout() {
   [[ "${PURGE:-0}" == 1 ]] || return 0
   # Only the local cache is disposable. Never follow links or Cargo overrides.
-  local cache="$project_dir/.target" dev="$project_dir/.dev"
-  if [[ -d "$cache" && ! -L "$cache" ]]; then
-    rm -rf "$cache"
+  local dev="$project_dir/.dev"
+  [[ ! -L "$dev" && -d "$dev" ]] || return 0
+  if [[ ! -L "$dev/target" && -d "$dev/target" ]]; then
+    rm -rf "$dev/target"
   fi
-  if [[ -d "$dev" && ! -L "$dev" ]]; then
-    rmdir "$dev" 2>/dev/null || true
-  fi
+  rmdir "$dev" 2>/dev/null || true
 }
 root="$project_dir/.dev/data-mate"
 if [[ ! -e "$root" && ! -L "$root" ]]; then
