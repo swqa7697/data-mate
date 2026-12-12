@@ -1,0 +1,178 @@
+{
+  "autoReview": ["open", "push", "rebase"],
+  "triggerOnDrafts": false,
+  "includeBranches": ["dev"],
+  "disabledLabels": ["do-not-review", "release"],
+  "excludeAuthors": ["dependabot[bot]", "renovate[bot]"],
+  "ignoreKeywords": "WIP\nDO NOT MERGE\ndiff preview",
+  "ignorePatterns": ".agents/**\n.claude/**\n**/*.md\n**/LICENSE\n**/docs/**\nspecs/**\n**/*.lock\n**/tests/**\n**/tests.rs\n**/*_test.rs\n**/test_*.rs\n**/testdata/**\n**/test-support/**\n**/fuzz/**\ninternal/contracts/schemas/*-fixtures.json\nscripts/test.sh\nscripts/test-*.sh\nscripts/release-accept.sh",
+  "strictness": 2,
+  "commentTypes": ["logic", "syntax"],
+  "statusCheck": true,
+  "shouldUpdateDescription": false,
+  "updateSummaryOnly": false,
+  "summarySection": { "included": true },
+  "sequenceDiagramSection": { "included": false },
+  "instructions": "Write in US English. Report concrete regressions introduced by the diff. Trace the affected path and explain the trigger, impact and smallest practical fix once per root cause. Skip style nits and speculative refactors. Use documentation only as context. Consult specs/DESIGN.md for technical contracts and specs/PRD.md for scope. A design can precede implementation. Skip documentation, tests, fixtures and lockfiles. In mixed files, review only production changes. Ignore Rust doc comments, #[test] functions, #[cfg(test)] items and test-only helpers. Do not request additional tests.",
+  "rules": [
+    {
+      "id": "service-boundary",
+      "scope": ["src/**", "rust/core/src/**"],
+      "rule": "Keep management private to the CLI and service. The bridge only relays MCP traffic. Flag management or saved-secret access through MCP, bypassed peer or installation checks, and management startup that enables MCP without explicit authorization."
+    },
+    {
+      "id": "service-ownership",
+      "scope": [
+        "src/lifecycle.rs",
+        "src/autostart.rs",
+        "src/autostart/**",
+        "rust/core/src/**",
+        "rust/storage/src/**"
+      ],
+      "rule": "Check launch, restart and cleanup against the one-service-per-OS-user rule across development and production. A competing installation must report the owner without taking over its service, registrations or data. Check explicit handoff and recovery against DESIGN sections 4 and 13.6."
+    },
+    {
+      "id": "passive-cli",
+      "scope": ["src/**", "internal/cli/**", "rust/core/src/distribution/**"],
+      "rule": "Listing saved connections, previewing edits and completing commands must leave the service and keyset untouched. Completion must avoid initializing state or contacting databases. Check that sourced Bash and zsh code preserves the caller's shell options."
+    },
+    {
+      "id": "public-contracts",
+      "scope": [
+        "src/**",
+        "rust/core/src/**",
+        "rust/storage/src/**",
+        "internal/contracts/schemas/**"
+      ],
+      "rule": "Compare changed CLI JSON and MCP tools with internal/contracts/schemas and the actual encoders and decoders. Check input bounds, duplicate and unknown fields, driver-specific results, safe error translation and exit codes. Keep diagnostics off protocol and machine-readable stdout."
+    },
+    {
+      "id": "secret-handling",
+      "scope": ["src/**", "rust/**", "scripts/**"],
+      "rule": "Trace credentials and secret-bearing upstream errors through failure paths as well as success. Flag exposure in argv, profiles, previews, logs, diagnostics, agent settings or MCP output. The service handles credential patches with the loaded keyset during ordinary edits."
+    },
+    {
+      "id": "vault-publication",
+      "scope": [
+        "rust/storage/**",
+        "rust/user-bus/**",
+        "rust/core/src/management/**",
+        "rust/core/src/service/**"
+      ],
+      "rule": "Keep one Tink keyset per installation in OS secure storage. Check initialization and retry paths for silent replacement of a missing ready keyset or loss of unreadable ciphertext. Encrypt before SQLite, then commit separate profile and credential records with the revision in one transaction. Verify database and sidecar ownership before opening."
+    },
+    {
+      "id": "resource-lifetime",
+      "scope": ["src/**/*.rs", "rust/**/*.rs"],
+      "rule": "Trace cancellation, deadlines and partial failures across blocking I/O, waits and subprocesses. Flag unbounded work, leaked leases or permits, stale completions after invalidation and reuse of connections after failed cleanup."
+    },
+    {
+      "id": "admission",
+      "scope": [
+        "rust/core/src/pool/**",
+        "rust/core/src/management/**",
+        "rust/relational/src/**",
+        "rust/document-drivers/src/**"
+      ],
+      "rule": "For relational databases and MongoDB, validate confirmed saves and db test independently of pool approval. Check expiry and invalidation of cached audits. Relational approval ends with the last live pool connection. MongoDB approval belongs to each physical connection. Avoid per-query privilege audits."
+    },
+    {
+      "id": "relational-reads",
+      "scope": ["rust/relational/src/**", "rust/core/src/pool/**"],
+      "rule": "Check every relational query, catalog read and diagnostic for a verified read-only transaction and authenticated identity. Inspect catalog definitions without evaluating stored expressions. Keep SQL guards focused on allowed statement kinds and leave routine bodies to the database administrator."
+    },
+    {
+      "id": "postgres-reads",
+      "scope": [
+        "rust/relational/src/postgres/**",
+        "rust/relational/src/postgres_guard.rs"
+      ],
+      "rule": "Require explicit schema qualification for relations in user queries. System catalogs and direct application or extension routine calls are allowed. Preserve catalog visibility independently of row privileges. Check rollback and DISCARD ALL before pool reuse."
+    },
+    {
+      "id": "mysql-mariadb",
+      "scope": [
+        "rust/relational/src/mysql/**",
+        "rust/relational/src/mysql_guard.rs",
+        "rust/relational/src/mysql_guard/**"
+      ],
+      "rule": "Audit SHOW GRANTS for the account and every activatable role. Reject unknown or unreadable grants and executable SQL comments. Verify pinned session settings on each operation. Grants determine accessible databases."
+    },
+    {
+      "id": "redis-reads",
+      "scope": [
+        "rust/document-drivers/src/redis.rs",
+        "rust/document-drivers/src/resp.rs",
+        "rust/document-drivers/src/session.rs"
+      ],
+      "rule": "Redis intentionally supports write-capable accounts and blocked ACL inspection. Enforce the setup and read allowlist where commands are sent. Require a bounded type-specific value-read probe before revealing a key or metadata. An empty SCAN page can still have a continuation."
+    },
+    {
+      "id": "mongodb-reads",
+      "scope": [
+        "rust/document-drivers/src/mongodb/**",
+        "rust/document-drivers/src/session.rs",
+        "rust/document-drivers/src/lib.rs"
+      ],
+      "rule": "Verify identity, authorization enforcement and expanded connectionStatus privileges on each new connection. Reject unknown actions, resources or replies and privileges on credential collections. Before admission, reject $out, $merge, unknown stages, JavaScript and $_ operators even in nested input. Kill outstanding server cursors before reuse."
+    },
+    {
+      "id": "pagination",
+      "scope": [
+        "rust/cursor/**",
+        "rust/relational/src/**",
+        "rust/document-drivers/src/**",
+        "rust/core/src/pool/**"
+      ],
+      "rule": "Check that authenticated cursors bind the operation, profile revision, applicable filters and position, and expire on invalidation or restart. Check enabled result limits against the final encoded response."
+    },
+    {
+      "id": "database-transport",
+      "scope": [
+        "rust/transport/**",
+        "rust/relational/src/**",
+        "rust/document-drivers/src/**"
+      ],
+      "rule": "Follow the configured route and authentication through connection setup. Flag plaintext fallback after TLS verification failure, skipped SSH host verification, or reliance on ambient credentials, agents or proxies. Release downloads have separate proxy rules."
+    },
+    {
+      "id": "installation",
+      "scope": [
+        "build.rs",
+        "src/**",
+        "rust/core/src/**",
+        "rust/storage/src/**",
+        "scripts/**"
+      ],
+      "rule": "Production resolves the fixed root from the OS account home, including hidden commands. Development supports --root. Preserve ownership and no-symlink checks for private state and service identity while allowing user-managed directory and startup-file symlinks. Purge must delete the keyset before its identity and retain retry state on failure."
+    },
+    {
+      "id": "release-integrity",
+      "scope": [
+        "VERSION",
+        "build.rs",
+        "rust/core/src/release*.rs",
+        "rust/core/src/release/**",
+        "rust/core/src/distribution*.rs",
+        "rust/core/src/distribution/**",
+        "tools/release/**",
+        "scripts/*release*.sh",
+        ".github/workflows/release.yml",
+        "internal/distribution/**"
+      ],
+      "rule": "Check that VERSION remains the application version source. Resolve latest once, pin all assets to that release and verify the platform-specific artifacts before atomic replacement under the distribution and lifecycle locks. Preserve signing and acceptance gates on both platforms."
+    },
+    {
+      "id": "automation",
+      "scope": [
+        "Makefile",
+        "scripts/**",
+        ".github/**",
+        ".cargo/config.toml",
+        "**/Cargo.toml",
+        "rust-toolchain.toml"
+      ],
+      "rule": "Check pinned toolchains and locked builds on both macOS and Linux. Check executable Bash scripts for strict mode, safe argument handling and propagated failures. Preserve separate CI jobs for formatting and linting, tests and builds, and race tests. Keep Docker database fixtures out of CI and destructive cleanup confined to owned resources."
+    }
+  ]
+}
