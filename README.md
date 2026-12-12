@@ -256,6 +256,11 @@ Setup also installs the test compiler and the shell formatter.
 The integration tests require Docker. Each test creates and removes its own database.
 Run `make help` to list all development commands.
 
+Cargo stores build artifacts in `.target/` by default, including race tests in `.target/race/`.
+Run `cargo clean` to remove only the build cache.
+`make clean` and `make uninstall` remove the development installation but keep the cache, saved connections, and credentials.
+`make uninstall PURGE=1` also removes the local `.target/` directory, saved connections, credentials, and their keyset.
+
 ## Upgrade development dependencies
 
 Run `make upgrade` to update both Cargo lockfiles within the dependency requirements.

@@ -6,6 +6,10 @@
 
 - Register Kilo Code, OpenCode, Hermes Agent, and Grok Build with `data-mate mcp start`. The status report shows each client separately.
 
+### Changed
+
+- Store Cargo build artifacts in `.target/` at the repository root by default. `make uninstall PURGE=1` now removes this cache. `make clean` and `make uninstall` keep it.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

@@ -51,8 +51,6 @@ Temporary Items
 .dist/
 .misc/
 .tmp/
-/target/
-/tools/release/target/
+/.target/
 
-/rust/relational/fuzz/target/
 /rust/relational/fuzz/artifacts/

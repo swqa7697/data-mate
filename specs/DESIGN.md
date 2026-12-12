@@ -681,7 +681,7 @@ The bridge copies cancellable byte streams without frame parsing or size checks.
 | `make test-integration`    | Run owned PostgreSQL, MySQL, MariaDB, Redis or MongoDB Docker fixtures for `DB_DRIVER`; excluded from CI              |
 | `make clean`               | Default uninstall with purge disabled, even if `PURGE=1` was supplied                                          |
 | `make uninstall`           | Remove service, owned registrations, executable, and runtime artifacts; preserve configuration and credentials |
-| `make uninstall PURGE=1`   | Also remove owned SQLite state/journal, exact OS keyset, host pins, and installation state                     |
+| `make uninstall PURGE=1`   | Also remove owned SQLite state/journal, exact OS keyset, host pins, installation state, and `.target/`           |
 
 `VERBOSE=1` enables verbose Cargo output during the executable build. Executable publication verifies the built sibling and atomically renames it under lifecycle locking. Purge tombstones block publication. Stop an active service before rebuilding; afterwards `mcp start` enables agent access, or the next explicit management operation starts management-only mode. Its process image is not hot-swapped.
 
@@ -699,7 +699,9 @@ Explicit purge checks durable keyset metadata. Existing or initializing keysets 
 
 A terminal `purge.json` receipt preserves root/installation identity through final identity and lock removal. Startup/publication rejects that receipt; only cleanup can recreate missing terminal locks. Deleting the receipt commits terminal cleanup. All lock waiters recheck named inodes and identity. Obsolete development-only JSON state requires its own verified inventory or explicit user-managed removal; its presence never authorizes automatic conversion or deletion.
 
-Unrelated `.dev` contents, external agent settings, source keys, certificates, unrecognized logs/build files, and shared build caches remain untouched. Directories are removed only when empty. Ownership is never inferred from a filename prefix.
+The workspace and release tools use the checkout's `.target/` directory by default. Race tests use `.target/race/`. After a successful purge, the Make wrapper removes the local `.target/` directory and its contents, even if no development installation exists. It skips symlinks at that path and never uses Cargo environment overrides to select a deletion path.
+
+Unrelated `.dev` contents, external agent settings, source keys, certificates, unrecognized files outside `.target/`, and shared build caches remain untouched. Cleanup removes installation directories only when empty. Ownership is never inferred from a filename prefix.
 
 ## 12. Validation boundaries
 

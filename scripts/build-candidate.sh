@@ -10,7 +10,7 @@ cache_root="${CARGO_BUILD_BUILD_DIR:-${CARGO_TARGET_DIR:-}}"
 if [[ -n "$cache_root" ]]; then
   export CARGO_BUILD_BUILD_DIR="$cache_root/{workspace-path-hash}"
 else
-  export CARGO_BUILD_BUILD_DIR="$project_dir/target"
+  export CARGO_BUILD_BUILD_DIR="$project_dir/.target"
 fi
 # Give each build a private output path for its executable.
 target_dir="$(mktemp -d "${TMPDIR:-/tmp}/data-mate-candidate.XXXXXXXX")"

@@ -15,8 +15,7 @@ runs:
       with:
         path: |
           ~/.cargo/registry
-          target
-          tools/release/target
-        key: data-mate-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock', '**/*.rs', '**/Cargo.toml', 'VERSION', 'internal/**', 'scripts/**') }}
+          .target
+        key: data-mate-cargo-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.cargo/config.toml', 'rust-toolchain.toml', '**/Cargo.lock', '**/*.rs', '**/Cargo.toml', 'VERSION', 'internal/**', 'scripts/**') }}
         restore-keys: |
-          data-mate-cargo-v1-${{ runner.os }}-${{ runner.arch }}-
+          data-mate-cargo-v2-${{ runner.os }}-${{ runner.arch }}-

@@ -8,12 +8,15 @@ case "${PURGE:-0}" in
   exit 2
   ;;
 esac
-# The checkout wrapper owns the development container, not the application data.
-# Never remove contents here: unrelated files and symlinks must survive cleanup.
-trim_dev_directory() {
-  local dir="$project_dir/.dev"
-  if [[ "${PURGE:-0}" == 1 && -d "$dir" && ! -L "$dir" ]]; then
-    rmdir "$dir" 2>/dev/null || true
+purge_checkout() {
+  [[ "${PURGE:-0}" == 1 ]] || return 0
+  # Only the local cache is disposable. Never follow links or Cargo overrides.
+  local cache="$project_dir/.target" dev="$project_dir/.dev"
+  if [[ -d "$cache" && ! -L "$cache" ]]; then
+    rm -rf "$cache"
+  fi
+  if [[ -d "$dev" && ! -L "$dev" ]]; then
+    rmdir "$dev" 2>/dev/null || true
   fi
 }
 root="$project_dir/.dev/data-mate"
@@ -22,7 +25,7 @@ if [[ ! -e "$root" && ! -L "$root" ]]; then
     echo 'Cleanup cannot verify executable ownership without its data directory; preserved executable.' >&2
     exit 1
   fi
-  trim_dev_directory
+  purge_checkout
   exit 0
 fi
 private_dir "$root"
@@ -40,5 +43,5 @@ fi
 args=(__uninstall --root "$root")
 if [[ "${PURGE:-0}" == 1 ]]; then args+=(--purge); fi
 "$runner" "${args[@]}"
-trim_dev_directory
+purge_checkout
 printf 'Uninstalled %s (PURGE=%s)\n' "$root" "${PURGE:-0}"

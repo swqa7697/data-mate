@@ -31,7 +31,7 @@ Data Mate provides a local, read-only MCP service. Terminal agents use the servi
 - Agent Guidelines: Create project guidelines in root level `AGENTS.md` and an additional `CLAUDE.md` pointing to it
 - Developer Tools: Wire up a root level `Makefile` and bash scripts under `scripts` for commonly used commands, including:
   - `install`/`build`: dev install, including installing dependencies, build binary, and install binary to `.dev`
-  - `uninstall`: dev uninstall, removing all build artifacts and dev installation, and removing configs & creds (all things) only when PURGE=1 provided
+  - `uninstall`: remove the development installation. Only `PURGE=1` also removes the local `.target/` cache, configuration, and credentials.
   - `clean`: Alias of `uninstall` (without purge)
   - `format`/`tidy`: Format Rust and Bash source files
   - `lint`: Check Rust code with Clippy
