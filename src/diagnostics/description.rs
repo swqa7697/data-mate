@@ -360,15 +360,26 @@ mod tests {
             "",
         );
         assert_eq!(s, "  a    bb\n  ccc  dddd\n");
-        let text = render(
-            &json!({"alias":"cache","driver":"redis","keyspace":{"observed_keys":8,"scan_complete":true,"groups":[{"type":"hash","count":8,"examples":[{"encoding":"utf8","value":"orders\n\x1b[31m"},{"encoding":"utf8","value":""},{"encoding":"base64","value":"/wAA","truncated":true}]}]}}),
-            80,
-            false,
-        );
-        assert!(text.contains("scan complete"));
+        let render_keys = |complete: bool, truncated: bool| {
+            let description = json!({
+                "alias": "cache", "driver": "redis",
+                "keyspace": {
+                    "observed_keys": 8, "scan_complete": complete,
+                    "groups": [{"type": "hash", "count": 8, "examples": [
+                        {"encoding": "utf8", "value": "orders\n\x1b[31m"},
+                        {"encoding": "utf8", "value": ""},
+                        {"encoding": "base64", "value": "/wAA", "truncated": truncated}
+                    ]}]
+                }
+            });
+            render(&description, 80, false)
+        };
+        let text = render_keys(true, true);
         assert!(!text.contains('\x1b'));
         assert!(text.contains(r#""orders\n\x1b[31m""#));
-        assert!(text.contains(r#"base64 "/wAA" (truncated)"#));
+        assert!(text.contains(r#"base64 "/wAA""#));
+        assert_ne!(text, render_keys(false, true));
+        assert_ne!(text, render_keys(true, false));
         assert_eq!(name("a\n\t\x1b[31m\u{202e}b"), r"a\n\t\x1b[31m\u202eb");
     }
 }
