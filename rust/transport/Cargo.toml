@@ -1,0 +1,15 @@
+[package]
+name = "data-mate-transport"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "0.2"
+native-tls = { version = "0.2", features = ["vendored"] }
+serde_json = "1"
+ssh-key = { version = "0.6", default-features = false, features = ["std"] }
+ssh2 = { version = "0.9", features = ["vendored-openssl"] }
+# The release executable carries its compression library on both platforms.
+libz-sys = { version = "1", features = ["static"] }
+socket2 = "0.6"

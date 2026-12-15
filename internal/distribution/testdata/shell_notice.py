@@ -13,7 +13,7 @@ import sys
 import termios
 import time
 
-# The Go deadline requests a Python traceback before terminating this process.
+# The test runner requests a Python traceback before terminating this process.
 faulthandler.register(signal.SIGUSR1)
 shell, root, fixture_home = sys.argv[1:]
 home = pathlib.Path(fixture_home)

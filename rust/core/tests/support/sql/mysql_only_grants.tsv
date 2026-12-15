@@ -1,0 +1,2 @@
+GRANT BACKUP_ADMIN ON *.* TO 'reader'@'%'	REVOKE BACKUP_ADMIN ON *.* FROM 'reader'@'%'
+SET GLOBAL mandatory_roles = 'writer'	SET GLOBAL mandatory_roles = ''

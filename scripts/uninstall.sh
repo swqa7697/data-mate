@@ -8,13 +8,15 @@ case "${PURGE:-0}" in
   exit 2
   ;;
 esac
-# The checkout wrapper owns the development container, not the application data.
-# Never remove contents here: unrelated files and symlinks must survive cleanup.
-trim_dev_directory() {
-  local dir="$project_dir/.dev"
-  if [[ "${PURGE:-0}" == 1 && -d "$dir" && ! -L "$dir" ]]; then
-    rmdir "$dir" 2>/dev/null || true
+purge_checkout() {
+  [[ "${PURGE:-0}" == 1 ]] || return 0
+  # Only the local cache is disposable. Never follow links or Cargo overrides.
+  local dev="$project_dir/.dev"
+  [[ ! -L "$dev" && -d "$dev" ]] || return 0
+  if [[ ! -L "$dev/target" && -d "$dev/target" ]]; then
+    rm -rf "$dev/target"
   fi
+  rmdir "$dev" 2>/dev/null || true
 }
 root="$project_dir/.dev/data-mate"
 if [[ ! -e "$root" && ! -L "$root" ]]; then
@@ -22,7 +24,7 @@ if [[ ! -e "$root" && ! -L "$root" ]]; then
     echo 'Cleanup cannot verify executable ownership without its data directory; preserved executable.' >&2
     exit 1
   fi
-  trim_dev_directory
+  purge_checkout
   exit 0
 fi
 private_dir "$root"
@@ -35,10 +37,10 @@ if [[ ! -x "$runner" ]]; then
   runner_dir="$(mktemp -d /tmp/data-mate-uninstall.XXXXXX)"
   trap 'rm -rf "$runner_dir"' EXIT
   runner="$runner_dir/data-mate"
-  go build -mod=readonly -trimpath -o "$runner" ./cmd/data-mate
+  "$project_dir/scripts/build-candidate.sh" "$runner" development unknown unknown
 fi
 args=(__uninstall --root "$root")
 if [[ "${PURGE:-0}" == 1 ]]; then args+=(--purge); fi
 "$runner" "${args[@]}"
-trim_dev_directory
+purge_checkout
 printf 'Uninstalled %s (PURGE=%s)\n' "$root" "${PURGE:-0}"

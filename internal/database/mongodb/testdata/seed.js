@@ -1,6 +1,6 @@
 // Static mongosh seed for the owned MongoDB fixture of
 // `make test-integration DB_DRIVER=mongodb`, run once per container by
-// TestMongoDBIntegration.
+// the Rust integration test.
 //
 // Runner contract:
 // - The test sends one script to `mongosh --quiet --norc

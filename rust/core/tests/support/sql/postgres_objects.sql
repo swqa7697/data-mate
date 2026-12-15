@@ -1,0 +1,28 @@
+CREATE SCHEMA catalog; GRANT USAGE ON SCHEMA catalog TO reader;
+ CREATE FUNCTION catalog.a_probe() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RAISE EXCEPTION 'must not execute'; END$$;
+ CREATE FUNCTION catalog.a_probe(v integer) RETURNS int LANGUAGE sql AS 'SELECT v';
+ CREATE FUNCTION catalog.a_probe(v text) RETURNS text LANGUAGE sql AS 'SELECT v';
+ REVOKE EXECUTE ON FUNCTION catalog.a_probe() FROM PUBLIC;
+ CREATE PROCEDURE catalog.procedure_probe() LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'must not execute'; END$$;
+ CREATE AGGREGATE catalog.total(integer) (SFUNC=pg_catalog.int4pl,STYPE=integer,INITCOND='0');
+ CREATE FUNCTION catalog.trigger_probe() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'must not execute'; END$$;
+ CREATE TYPE catalog.mood AS ENUM ('z','a');
+ CREATE DOMAIN catalog.label AS text DEFAULT 'ok' NOT NULL CHECK(length(VALUE)>0);
+ CREATE TYPE catalog.pair AS (value int,label text);
+ CREATE TYPE catalog.int_range AS RANGE (subtype=int4);
+ CREATE SEQUENCE catalog.counter AS bigint START 9007199254740993;
+ CREATE TABLE catalog.items(id bigint DEFAULT nextval('catalog.counter'), label catalog.label,
+ generated text GENERATED ALWAYS AS (label::text || '!') STORED, CHECK(id>0));
+ ALTER SEQUENCE catalog.counter OWNED BY catalog.items.id;
+ CREATE INDEX label_index ON catalog.items ((lower(label))) WHERE id>1;
+ CREATE TRIGGER inspect_trigger BEFORE INSERT ON catalog.items FOR EACH ROW EXECUTE FUNCTION catalog.trigger_probe();
+ ALTER TABLE catalog.items ENABLE ROW LEVEL SECURITY;
+ CREATE POLICY inspect_policy ON catalog.items FOR SELECT TO reader USING (id>0);
+ CREATE VIEW catalog.indirect AS SELECT * FROM hidden.target;
+ CREATE VIEW catalog.no_execute AS SELECT catalog.a_probe() AS value;
+ CREATE EXTENSION pg_trgm WITH SCHEMA catalog;
+ CREATE EXTENSION pg_stat_statements WITH SCHEMA catalog;
+ CREATE FUNCTION pg_catalog.fixture_call() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RAISE EXCEPTION 'must not execute'; END$$;
+ CREATE FUNCTION pg_catalog.abs(text) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RAISE EXCEPTION 'must not execute'; END$$;
+ GRANT SELECT ON ALL TABLES IN SCHEMA catalog TO reader;
+ GRANT SELECT ON ALL SEQUENCES IN SCHEMA catalog TO reader;

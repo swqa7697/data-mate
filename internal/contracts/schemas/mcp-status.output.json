@@ -22,7 +22,11 @@
           "name": {
             "enum": [
               "codex",
-              "claude"
+              "claude",
+              "kilo",
+              "opencode",
+              "hermes",
+              "grok"
             ]
           },
           "state": {

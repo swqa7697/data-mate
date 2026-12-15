@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "description": "Repository boundaries, security invariants, driver exceptions and regression coverage policy."
+    },
+    {
+      "path": "README.md",
+      "description": "Implemented commands, setup, supported platforms and user-visible behavior.",
+      "scope": [
+        "src/**",
+        "rust/core/src/mcp.rs",
+        "rust/core/src/mcp/**",
+        "internal/cli/**",
+        "scripts/install-release.sh",
+        "Makefile"
+      ]
+    }
+  ]
+}

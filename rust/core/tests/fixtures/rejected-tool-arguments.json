@@ -1,0 +1,151 @@
+{
+  "list_connections": [
+    {
+      "host": "secret"
+    },
+    null
+  ],
+  "list_tables": [
+    {},
+    {
+      "connection": "analytics",
+      "page_size": 0
+    },
+    {
+      "connection": "analytics",
+      "scope": {
+        "mode": "blacklist"
+      }
+    }
+  ],
+  "list_objects": [
+    {
+      "connection": "analytics",
+      "kind": "trigger"
+    },
+    {
+      "connection": "analytics",
+      "page_size": 0
+    }
+  ],
+  "describe_object": [
+    {
+      "connection": "analytics",
+      "kind": "routine",
+      "schema": "app",
+      "name": "f"
+    },
+    {
+      "connection": "analytics",
+      "kind": "type",
+      "schema": "app",
+      "name": "t",
+      "identity_arguments": ""
+    }
+  ],
+  "describe_table": [
+    {
+      "connection": "analytics",
+      "schema": "public"
+    }
+  ],
+  "list_keys": [
+    {
+      "connection": "analytics",
+      "command": "KEYS"
+    },
+    {
+      "connection": "analytics",
+      "page_size": 1001
+    }
+  ],
+  "describe_key": [
+    {
+      "connection": "cache",
+      "key": {
+        "value": "a",
+        "encoding": "hex"
+      }
+    }
+  ],
+  "read_key": [
+    {
+      "connection": "cache",
+      "key": "a"
+    },
+    {
+      "connection": "cache",
+      "key": {
+        "value": "a",
+        "encoding": "utf8"
+      },
+      "database": 1
+    }
+  ],
+  "query": [
+    {
+      "connection": "analytics",
+      "sql": "select 1",
+      "timeout": 99
+    },
+    {
+      "connection": "analytics",
+      "sql": "select 1",
+      "row_limit": 0
+    },
+    {
+      "connection": "analytics",
+      "sql": "select $1",
+      "parameters": {}
+    }
+  ],
+  "list_collections": [
+    {
+      "connection": "shop",
+      "database": "a.b"
+    },
+    {
+      "connection": "shop",
+      "page_size": 0
+    }
+  ],
+  "describe_collection": [
+    {
+      "connection": "shop",
+      "database": "app"
+    }
+  ],
+  "find_documents": [
+    {
+      "connection": "shop",
+      "database": "app",
+      "collection": "items",
+      "filter": "{}"
+    },
+    {
+      "connection": "shop",
+      "database": "app",
+      "collection": "items",
+      "skip": -1
+    }
+  ],
+  "aggregate_documents": [
+    {
+      "connection": "shop",
+      "database": "app",
+      "collection": "items",
+      "pipeline": {}
+    },
+    {
+      "connection": "shop",
+      "database": "app",
+      "collection": "items",
+      "pipeline": [
+        {
+          "$match": {},
+          "$limit": 1
+        }
+      ]
+    }
+  ]
+}

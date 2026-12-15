@@ -21,10 +21,7 @@ private_dir "$project_dir/.dev/data-mate"
 target="$project_dir/.dev/bin/data-mate"
 temporary="$(mktemp "$project_dir/.dev/bin/.data-mate.XXXXXX")"
 trap 'rm -f "$temporary"' EXIT
-flags="-X main.version=$version -X main.revision=$revision -X main.dirty=$dirty"
-build_args=(build -mod=readonly -trimpath)
-if [[ "${VERBOSE:-0}" == 1 ]]; then build_args+=(-x); fi
-go "${build_args[@]}" -ldflags "$flags" -o "$temporary" ./cmd/data-mate
+"$project_dir/scripts/build-candidate.sh" "$temporary" development "$revision" "$dirty"
 chmod 700 "$temporary"
 "$temporary" __install --root "$project_dir/.dev/data-mate"
 printf 'Installed %s\n' "$target"

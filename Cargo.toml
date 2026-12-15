@@ -1,0 +1,29 @@
+[package]
+name = "data-mate"
+# Cargo requires a package version. VERSION supplies the application version.
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Service readiness checks hash the executable before the startup deadline.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[workspace]
+members = ["rust/cursor", "rust/user-bus", "rust/transport", "rust/core", "rust/storage", "rust/storage/vault", "rust/relational", "rust/document-drivers"]
+exclude = ["tools/release"]
+resolver = "3"
+
+[dependencies]
+data-mate-core = { path = "rust/core" }
+data-mate-storage = { path = "rust/storage" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.3"
+base64 = "0.22"
+zeroize = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,59 @@
+cross schema	SELECT * FROM hidden.target
+nested cross schema	SELECT * FROM app.items WHERE EXISTS(SELECT 1 FROM hidden.target)
+literal	SELECT 1 AS one, 'a''b'::text AS quoted, NULL::int4 AS nullable
+typed literals	SELECT true,false,1.25,2147483648,1::numeric,'x'::text,'x'::varchar,'2026-09-23'::date,'{}'::json,'{}'::jsonb
+duplicate derived labels	SELECT x.* FROM (SELECT id,id,name FROM app.items ORDER BY id) x ORDER BY 1
+column alias list	SELECT x.value FROM app.items x(value) ORDER BY x.value
+group expression	SELECT id+1,count(*) FROM app.items GROUP BY id+1 HAVING id+1>1 ORDER BY id+1
+numeric signatures	SELECT 1::int2+2::int2, 1::int8*2::int8, 1::float4/2::float4, 1::float8-2::float8, 2::numeric::int4, 3::float8::numeric, 4::numeric::float4, 5::int4::int2
+IN common type	SELECT '1.1' IN (1,1.1::numeric), 1 IN (NULL,2::int8), (id::int8)::numeric FROM app.items ORDER BY id
+unknown context	SELECT id FROM app.items WHERE id='2' ORDER BY id
+output alias ordering	SELECT -id AS id FROM app.items ORDER BY id
+filter	SELECT id,name,amount FROM app.items WHERE id >= 2 AND (name IS NULL OR name='alpha') ORDER BY id
+arithmetic	SELECT id+1, -id, amount/2::numeric, id::int8+1::int8 FROM app.items ORDER BY id
+stars and duplicates	SELECT a.*, a.id AS id FROM app.items a ORDER BY a.id
+left join	SELECT a.id,b.id FROM app.items a LEFT JOIN app.items b ON a.id=b.id+1 ORDER BY a.id,b.id NULLS FIRST
+right join	SELECT a.id,b.id FROM app.items a RIGHT JOIN app.items b ON a.id=b.id+1 ORDER BY b.id,a.id NULLS FIRST
+full join	SELECT a.id,b.id FROM app.items a FULL JOIN app.items b ON a.id=b.id+1 ORDER BY a.id NULLS LAST,b.id NULLS FIRST
+cross join	SELECT a.id,b.id FROM app.items a CROSS JOIN app.items b WHERE a.id=1 ORDER BY b.id
+aggregate	SELECT count(*),count(name),sum(id),avg(amount),min(name),max(id),count(DISTINCT name) FROM app.items
+group	SELECT name,count(*),sum(id) FROM app.items GROUP BY name HAVING count(*)>0 ORDER BY name NULLS LAST
+cte	WITH x AS (SELECT id,name FROM app.items WHERE id>1), y AS (SELECT * FROM x WHERE id<4) SELECT * FROM y ORDER BY id
+shadow	WITH x AS (SELECT id FROM app.items WHERE id=1) SELECT * FROM (WITH x AS (SELECT id FROM app.items WHERE id=2) SELECT id FROM x) q
+subqueries	SELECT id FROM app.items WHERE EXISTS(SELECT id FROM app.items WHERE id=2) AND id IN (SELECT id FROM app.items WHERE id<3) ORDER BY id
+between in	SELECT id FROM app.items WHERE id BETWEEN 1 AND 4 AND id NOT IN (2,3) ORDER BY id
+null in	SELECT id, id IN (1,NULL::int4),id NOT IN (1,NULL::int4) FROM app.items ORDER BY id
+pagination	SELECT name,id FROM app.items ORDER BY 2 DESC LIMIT 2 OFFSET 1
+quoted	SELECT "a.b".id FROM "Dot.Schema"."a.b" ORDER BY id
+partition	SELECT id FROM app.parts ORDER BY id
+empty partition	SELECT * FROM app.empty_parts
+only	SELECT id FROM ONLY app.parent ORDER BY id
+rls	SELECT id FROM app.safe_rls ORDER BY id
+read	SELECT count(*) FROM app.mixed
+read	SELECT id FROM app.mixed
+read	SELECT * FROM app.mixed
+read	SELECT * FROM app.foreign_empty
+read	SELECT * FROM app.a_view
+read	SELECT * FROM app.materialized
+read	SELECT * FROM app.expr_index
+read	SELECT * FROM app.partial_index
+read	SELECT * FROM app.generated
+read	SELECT * FROM app.custom_index
+read	SELECT * FROM app.custom_collation_table
+read	SELECT * FROM app.custom_type
+read	SELECT * FROM app.rls_parts
+read	SELECT * FROM app.parent
+read	SELECT count(*) OVER(),id FROM app.items
+read	SELECT DISTINCT name FROM app.items
+read	SELECT id FROM app.items a WHERE EXISTS(SELECT 1 FROM app.items b WHERE b.id=a.id)
+read	SELECT * FROM app.items a,LATERAL(SELECT a.id) b
+read	SELECT 1 UNION SELECT 2
+read	WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<3) SELECT * FROM x
+read	SELECT * FROM app.indirect
+read	SELECT id OPERATOR(app.=) 1 FROM app.items
+read	SELECT * FROM app.read_hidden()
+read	WITH x AS (SELECT app.sum(1)) SELECT * FROM x
+read	SELECT * FROM pg_catalog.pg_class
+read	SHOW search_path
+read	EXPLAIN SELECT * FROM app.items
+read	EXPLAIN ANALYZE SELECT * FROM app.items

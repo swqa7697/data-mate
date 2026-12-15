@@ -1,0 +1,21 @@
+[package]
+name = "data-mate-document-drivers"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+data-mate-cursor = { path = "../cursor" }
+data-mate-transport = { path = "../transport" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order","raw_value"] }
+sha2 = "0.10"
+hmac = "0.12"
+getrandom = "0.3"
+bson = "2.15"
+pbkdf2 = "0.12"
+stringprep = "0.1"
+subtle = "2"
+crc32c = "0.6"
+zeroize="1"

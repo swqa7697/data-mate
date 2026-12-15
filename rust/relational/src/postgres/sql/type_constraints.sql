@@ -1,0 +1,1 @@
+SELECT conname::text,CASE contype WHEN 'c' THEN 'check' WHEN 'n' THEN 'not_null' ELSE contype::text END,pg_catalog.pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint WHERE contypid=$1 ORDER BY conname::text COLLATE "C"

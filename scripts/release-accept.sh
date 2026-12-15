@@ -71,8 +71,7 @@ cmp "$candidate_dir/$metadata_name" "$scratch/compiled.txt"
 
 # Fresh install and purge intentionally run without provisioning a keyring.
 
-# No Go setup, Homebrew, or build commands. Hosted images still contain developer
-# tools; restricting PATH proves this smoke path uses only the candidate/system tools.
+# Restrict PATH to exercise the candidate with the tools available on an installed system.
 cd "$scratch"
 installed_once=true
 "$candidate" __install

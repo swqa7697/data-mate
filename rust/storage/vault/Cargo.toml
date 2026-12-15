@@ -1,0 +1,31 @@
+[package]
+name = "data-mate-vault"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "0.2"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+data-mate-storage = { path = ".." }
+uuid = { version = "1", features = ["v4"] }
+tink-aead = "=0.3.0"
+tink-core = { version = "=0.3.0", features = ["insecure"] }
+tink-proto = "=0.3.0"
+zeroize = "1.8.2"
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+data-mate-user-bus = { path = "../../user-bus" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt", "time", "net", "macros", "io-util"] }
+zbus = { version = "5.13", default-features = false, features = ["tokio"] }
+zbus_xml = "5.2"
+
+[dev-dependencies]
+tempfile = "3"
+rusqlite = { version = "0.37.0", features = ["bundled"] }

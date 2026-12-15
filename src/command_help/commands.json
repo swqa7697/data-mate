@@ -1,0 +1,722 @@
+{
+  "": {
+    "use": "data-mate",
+    "short": "Read-only PostgreSQL, MySQL, MariaDB, Redis and MongoDB access for terminal agents",
+    "runnable": true
+  },
+  "prod:__autostart": {
+    "use": "__autostart",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "installation",
+        "string",
+        "Registered installation identity",
+        ""
+      ]
+    ]
+  },
+  "prod:__autostart-notice": {
+    "use": "__autostart-notice",
+    "hidden": true,
+    "runnable": true
+  },
+  "prod:__cleanup": {
+    "use": "__cleanup",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "purge",
+        "bool",
+        "Remove saved connections and credentials",
+        "false"
+      ]
+    ]
+  },
+  "dev:__install": {
+    "use": "__install",
+    "hidden": true,
+    "runnable": true
+  },
+  "prod:__install": {
+    "use": "__install",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "no-shell",
+        "bool",
+        "Leave shell startup files unchanged",
+        "false"
+      ]
+    ]
+  },
+  "prod:__release-metadata": {
+    "use": "__release-metadata",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "text",
+        "bool",
+        "Bootstrap metadata",
+        "false"
+      ]
+    ]
+  },
+  "__service": {
+    "use": "__service",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "instance",
+        "string",
+        "Private service instance",
+        ""
+      ]
+    ]
+  },
+  "dev:__uninstall": {
+    "use": "__uninstall",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "purge",
+        "bool",
+        "Remove owned profiles and credentials",
+        "false"
+      ]
+    ]
+  },
+  "prod:__uninstall": {
+    "use": "__uninstall",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "purge",
+        "bool",
+        "Remove saved connections and credentials",
+        "false"
+      ]
+    ]
+  },
+  "completion": {
+    "use": "completion",
+    "short": "Generate shell completion"
+  },
+  "completion bash": {
+    "use": "bash",
+    "runnable": true
+  },
+  "completion zsh": {
+    "use": "zsh",
+    "runnable": true
+  },
+  "db": {
+    "use": "db",
+    "short": "Manage saved database connections",
+    "runnable": true
+  },
+  "db add": {
+    "use": "add",
+    "short": "Save a connection",
+    "runnable": true,
+    "flags": [
+      [
+        "alias",
+        "string",
+        "Connection alias",
+        ""
+      ],
+      [
+        "clear-password",
+        "bool",
+        "Clear the database password",
+        "false"
+      ],
+      [
+        "clear-proxy",
+        "bool",
+        "Remove proxy settings and secrets",
+        "false"
+      ],
+      [
+        "clear-proxy-password",
+        "bool",
+        "Clear the proxy password",
+        "false"
+      ],
+      [
+        "clear-ssh",
+        "bool",
+        "Remove SSH settings and secrets",
+        "false"
+      ],
+      [
+        "clear-ssh-key-passphrase",
+        "bool",
+        "Clear the SSH key passphrase",
+        "false"
+      ],
+      [
+        "clear-ssh-password",
+        "bool",
+        "Clear the SSH password",
+        "false"
+      ],
+      [
+        "credentials-stdin",
+        "bool",
+        "Read strict credential JSON from stdin",
+        "false"
+      ],
+      [
+        "database",
+        "string",
+        "PostgreSQL database name, Redis logical database index (default 0) or MongoDB authentication database (default admin)",
+        ""
+      ],
+      [
+        "driver",
+        "string",
+        "Database driver: postgres, mysql, mariadb, redis or mongodb",
+        "postgres"
+      ],
+      [
+        "host",
+        "string",
+        "Database host",
+        ""
+      ],
+      [
+        "max-result-bytes",
+        "int",
+        "Maximum result bytes (0 means unlimited)",
+        "0"
+      ],
+      [
+        "max-rows",
+        "int",
+        "Maximum query rows, Redis entries or MongoDB documents per call",
+        "50000"
+      ],
+      [
+        "password-stdin",
+        "bool",
+        "Read one password line from stdin",
+        "false"
+      ],
+      [
+        "passwordless",
+        "bool",
+        "Explicitly use no database password",
+        "false"
+      ],
+      [
+        "port",
+        "int",
+        "Database port (default 5432 for postgres, 3306 for mysql and mariadb, 6379 for redis, 27017 for mongodb)",
+        "0"
+      ],
+      [
+        "proxy",
+        "string",
+        "SOCKS5 endpoint without credentials",
+        ""
+      ],
+      [
+        "proxy-user",
+        "string",
+        "Proxy username",
+        ""
+      ],
+      [
+        "query-timeout",
+        "duration",
+        "Query timeout (0 disables the application timeout)",
+        "0s"
+      ],
+      [
+        "ssh-enroll",
+        "bool",
+        "Interactively verify and save an SSH host fingerprint",
+        "false"
+      ],
+      [
+        "ssh-host",
+        "string",
+        "SSH jump host",
+        ""
+      ],
+      [
+        "ssh-key-file",
+        "string",
+        "Import private key into the vault",
+        ""
+      ],
+      [
+        "ssh-port",
+        "int",
+        "SSH port",
+        "22"
+      ],
+      [
+        "ssh-user",
+        "string",
+        "SSH username",
+        ""
+      ],
+      [
+        "tls",
+        "bool",
+        "Enable verified TLS",
+        "false"
+      ],
+      [
+        "tls-ca",
+        "string",
+        "Absolute CA certificate path",
+        ""
+      ],
+      [
+        "username",
+        "string",
+        "Database username",
+        ""
+      ],
+      [
+        "yes",
+        "bool",
+        "Confirm a complete operation",
+        "false"
+      ]
+    ]
+  },
+  "db describe": {
+    "use": "describe [alias]",
+    "short": "Describe application catalog objects and MongoDB collections or summarize sampled Redis key patterns and types",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned JSON output",
+        "false"
+      ],
+      [
+        "no-pager",
+        "bool",
+        "Print directly without the terminal pager",
+        "false"
+      ]
+    ]
+  },
+  "db edit": {
+    "use": "edit",
+    "short": "Edit a connection",
+    "runnable": true,
+    "flags": [
+      [
+        "alias",
+        "string",
+        "Connection alias",
+        ""
+      ],
+      [
+        "clear-password",
+        "bool",
+        "Clear the database password",
+        "false"
+      ],
+      [
+        "clear-proxy",
+        "bool",
+        "Remove proxy settings and secrets",
+        "false"
+      ],
+      [
+        "clear-proxy-password",
+        "bool",
+        "Clear the proxy password",
+        "false"
+      ],
+      [
+        "clear-ssh",
+        "bool",
+        "Remove SSH settings and secrets",
+        "false"
+      ],
+      [
+        "clear-ssh-key-passphrase",
+        "bool",
+        "Clear the SSH key passphrase",
+        "false"
+      ],
+      [
+        "clear-ssh-password",
+        "bool",
+        "Clear the SSH password",
+        "false"
+      ],
+      [
+        "credentials-stdin",
+        "bool",
+        "Read strict credential JSON from stdin",
+        "false"
+      ],
+      [
+        "database",
+        "string",
+        "PostgreSQL database name, Redis logical database index (default 0) or MongoDB authentication database (default admin)",
+        ""
+      ],
+      [
+        "driver",
+        "string",
+        "Database driver: postgres, mysql, mariadb, redis or mongodb",
+        "postgres"
+      ],
+      [
+        "host",
+        "string",
+        "Database host",
+        ""
+      ],
+      [
+        "max-result-bytes",
+        "int",
+        "Maximum result bytes (0 means unlimited)",
+        "0"
+      ],
+      [
+        "max-rows",
+        "int",
+        "Maximum query rows, Redis entries or MongoDB documents per call",
+        "50000"
+      ],
+      [
+        "password-stdin",
+        "bool",
+        "Read one password line from stdin",
+        "false"
+      ],
+      [
+        "passwordless",
+        "bool",
+        "Explicitly use no database password",
+        "false"
+      ],
+      [
+        "port",
+        "int",
+        "Database port (default 5432 for postgres, 3306 for mysql and mariadb, 6379 for redis, 27017 for mongodb)",
+        "0"
+      ],
+      [
+        "proxy",
+        "string",
+        "SOCKS5 endpoint without credentials",
+        ""
+      ],
+      [
+        "proxy-user",
+        "string",
+        "Proxy username",
+        ""
+      ],
+      [
+        "query-timeout",
+        "duration",
+        "Query timeout (0 disables the application timeout)",
+        "0s"
+      ],
+      [
+        "ssh-enroll",
+        "bool",
+        "Interactively verify and save an SSH host fingerprint",
+        "false"
+      ],
+      [
+        "ssh-host",
+        "string",
+        "SSH jump host",
+        ""
+      ],
+      [
+        "ssh-key-file",
+        "string",
+        "Import private key into the vault",
+        ""
+      ],
+      [
+        "ssh-port",
+        "int",
+        "SSH port",
+        "22"
+      ],
+      [
+        "ssh-user",
+        "string",
+        "SSH username",
+        ""
+      ],
+      [
+        "tls",
+        "bool",
+        "Enable verified TLS",
+        "false"
+      ],
+      [
+        "tls-ca",
+        "string",
+        "Absolute CA certificate path",
+        ""
+      ],
+      [
+        "username",
+        "string",
+        "Database username",
+        ""
+      ],
+      [
+        "yes",
+        "bool",
+        "Confirm a complete operation",
+        "false"
+      ]
+    ]
+  },
+  "db export": {
+    "use": "export <file.csv>",
+    "short": "Write connection settings to a CSV file without secrets",
+    "runnable": true,
+    "flags": [
+      [
+        "yes",
+        "bool",
+        "Replace an existing file",
+        "false"
+      ]
+    ]
+  },
+  "db import": {
+    "use": "import <file.csv>",
+    "short": "Add or update connections from a CSV file",
+    "runnable": true,
+    "flags": [
+      [
+        "on-conflict",
+        "string",
+        "Existing alias policy: stop, skip, or update",
+        ""
+      ],
+      [
+        "ssh-enroll",
+        "bool",
+        "Interactively verify and save SSH host fingerprints",
+        "false"
+      ],
+      [
+        "yes",
+        "bool",
+        "Confirm a complete import",
+        "false"
+      ]
+    ]
+  },
+  "db list": {
+    "use": "list",
+    "short": "List nonsecret connections",
+    "runnable": true,
+    "aliases": [
+      "ls"
+    ],
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned JSON output",
+        "false"
+      ]
+    ]
+  },
+  "db remove": {
+    "use": "remove",
+    "short": "Remove a connection and its credentials",
+    "runnable": true,
+    "aliases": [
+      "rm"
+    ],
+    "flags": [
+      [
+        "yes",
+        "bool",
+        "Confirm a complete operation",
+        "false"
+      ]
+    ]
+  },
+  "db test": {
+    "use": "test [alias]",
+    "short": "Check connection readiness for read-only access",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned JSON results with reached diagnostic stages",
+        "false"
+      ]
+    ]
+  },
+  "help": {
+    "use": "help [command]",
+    "short": "Show command help",
+    "runnable": true
+  },
+  "mcp": {
+    "use": "mcp",
+    "short": "Manage background service",
+    "runnable": true
+  },
+  "prod:mcp autostart": {
+    "use": "autostart",
+    "short": "Manage automatic MCP startup for future user sessions",
+    "runnable": true
+  },
+  "prod:mcp autostart disable": {
+    "use": "disable",
+    "short": "Cancel automatic MCP startup for future user sessions",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Show the versioned autostart report",
+        "false"
+      ]
+    ]
+  },
+  "prod:mcp autostart enable": {
+    "use": "enable",
+    "short": "Register installed agents and enable MCP startup in future user sessions",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Show the versioned autostart report",
+        "false"
+      ]
+    ]
+  },
+  "mcp bridge": {
+    "use": "bridge",
+    "short": "bridge the background service",
+    "hidden": true,
+    "runnable": true
+  },
+  "mcp start": {
+    "use": "start",
+    "short": "start the background service",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned lifecycle and agent readiness report",
+        "false"
+      ]
+    ]
+  },
+  "mcp status": {
+    "use": "status",
+    "short": "status the background service",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned lifecycle and agent readiness report",
+        "false"
+      ]
+    ]
+  },
+  "mcp stop": {
+    "use": "stop",
+    "short": "stop the background service",
+    "runnable": true,
+    "flags": [
+      [
+        "json",
+        "bool",
+        "Versioned lifecycle and agent readiness report",
+        "false"
+      ]
+    ]
+  },
+  "dev:uninstall": {
+    "use": "uninstall",
+    "hidden": true,
+    "runnable": true,
+    "flags": [
+      [
+        "purge",
+        "bool",
+        "Use make uninstall PURGE=1",
+        "false"
+      ],
+      [
+        "yes",
+        "bool",
+        "Use make uninstall",
+        "false"
+      ]
+    ]
+  },
+  "prod:uninstall": {
+    "use": "uninstall",
+    "short": "Remove the production installation",
+    "runnable": true,
+    "flags": [
+      [
+        "purge",
+        "bool",
+        "Also remove saved connections and credentials",
+        "false"
+      ],
+      [
+        "yes",
+        "bool",
+        "Confirm production cleanup",
+        "false"
+      ]
+    ]
+  },
+  "dev:upgrade": {
+    "use": "upgrade",
+    "hidden": true,
+    "runnable": true,
+    "aliases": [
+      "update"
+    ]
+  },
+  "prod:upgrade": {
+    "use": "upgrade",
+    "short": "Install the latest stable release",
+    "runnable": true,
+    "aliases": [
+      "update"
+    ]
+  },
+  "version": {
+    "use": "version",
+    "short": "Show application version",
+    "runnable": true
+  }
+}
