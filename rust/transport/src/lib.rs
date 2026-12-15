@@ -1,4 +1,5 @@
 //! Explicit TCP, SSH, SOCKS5 and verified TLS routes for database sessions.
+mod resolve;
 mod socks;
 mod ssh;
 pub use ssh::{HostPin, probe_host, validate_known_hosts, with_host_key};
@@ -9,7 +10,7 @@ use socket2::{SockRef, TcpKeepalive};
 use std::{
     fmt,
     io::{self, Read, Write},
-    net::{IpAddr, Shutdown, TcpStream, ToSocketAddrs},
+    net::{IpAddr, Shutdown, TcpStream},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -80,25 +81,23 @@ impl<'a> Endpoint<'a> {
         }
         Ok(Self { host, port })
     }
-    fn dial(self, deadline: Instant) -> Result<TcpStream, Error> {
-        self.dial_observed(deadline, |_| Ok(()))
-    }
     fn dial_observed(
         self,
         deadline: Instant,
         mut observe: impl FnMut(Interrupt) -> Result<(), Error>,
     ) -> Result<TcpStream, Error> {
-        for addr in (self.host, self.port).to_socket_addrs()? {
-            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+        for addr in self.resolve(deadline, &mut observe)? {
+            if Instant::now() >= deadline {
                 break;
-            };
+            }
             let socket = socket2::Socket::new(
                 socket2::Domain::for_address(addr),
                 socket2::Type::STREAM,
                 Some(socket2::Protocol::TCP),
             )?;
-            observe(Interrupt(socket.try_clone()?.into()))?;
-            if socket.connect_timeout(&addr.into(), left).is_ok() {
+            observe(Interrupt(Target::Socket(socket.try_clone()?.into())))?;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !left.is_zero() && socket.connect_timeout(&addr.into(), left).is_ok() {
                 let stream: TcpStream = socket.into();
                 SockRef::from(&stream)
                     .set_tcp_keepalive(&TcpKeepalive::new().with_time(Duration::from_secs(30)))?;
@@ -115,17 +114,24 @@ impl<'a> Endpoint<'a> {
 pub trait Stream: Read + Write + Send {}
 impl<T: Read + Write + Send> Stream for T {}
 
-/// A cloneable cancellation handle always addresses the physical socket, including SSH tunnels.
-pub struct Interrupt(TcpStream);
+/// Cancels a pending hostname lookup or the physical socket, including SSH tunnels.
+pub struct Interrupt(Target);
+enum Target {
+    Lookup(mpsc::SyncSender<Result<resolve::Addresses, Error>>),
+    Socket(TcpStream),
+}
 impl Interrupt {
     /// Check for an idle peer disconnect without consuming transport bytes.
     pub fn is_live(&self) -> bool {
         use std::os::fd::AsRawFd;
+        let Target::Socket(socket) = &self.0 else {
+            return false;
+        };
         let mut byte = 0u8;
         loop {
             let n = unsafe {
                 libc::recv(
-                    self.0.as_raw_fd(),
+                    socket.as_raw_fd(),
                     (&mut byte as *mut u8).cast(),
                     1,
                     libc::MSG_PEEK | libc::MSG_DONTWAIT,
@@ -137,7 +143,7 @@ impl Interrupt {
             if n > 0 {
                 // A peer can send a protocol error before FIN. Peeking still
                 // returns the error bytes even after the peer has closed.
-                return self.peer_established();
+                return Self::peer_established(socket);
             }
             match io::Error::last_os_error().kind() {
                 io::ErrorKind::WouldBlock => return true,
@@ -148,10 +154,10 @@ impl Interrupt {
     }
 
     #[cfg(target_os = "linux")]
-    fn peer_established(&self) -> bool {
+    fn peer_established(socket: &TcpStream) -> bool {
         use std::os::fd::AsRawFd;
         let mut poll = libc::pollfd {
-            fd: self.0.as_raw_fd(),
+            fd: socket.as_raw_fd(),
             events: libc::POLLRDHUP,
             revents: 0,
         };
@@ -166,7 +172,7 @@ impl Interrupt {
         }
     }
     #[cfg(target_os = "macos")]
-    fn peer_established(&self) -> bool {
+    fn peer_established(socket: &TcpStream) -> bool {
         use std::os::fd::AsRawFd;
         // netinet/tcp_fsm.h defines TCPS_ESTABLISHED. Darwin does not expose POLLRDHUP.
         const TCPS_ESTABLISHED: u8 = 4;
@@ -174,7 +180,7 @@ impl Interrupt {
         let mut len = std::mem::size_of_val(&state) as libc::socklen_t;
         let rc = unsafe {
             libc::getsockopt(
-                self.0.as_raw_fd(),
+                socket.as_raw_fd(),
                 libc::IPPROTO_TCP,
                 libc::TCP_CONNECTION_INFO,
                 state.as_mut_ptr().cast(),
@@ -185,7 +191,14 @@ impl Interrupt {
     }
 
     pub fn cancel(&self) {
-        let _ = self.0.shutdown(Shutdown::Both);
+        match &self.0 {
+            Target::Lookup(reply) => {
+                let _ = reply.try_send(Err(Error::Connection));
+            }
+            Target::Socket(socket) => {
+                let _ = socket.shutdown(Shutdown::Both);
+            }
+        }
     }
 }
 
@@ -197,13 +210,13 @@ impl Route {
     pub fn connect(profile: &Value, secrets: &Value, known_hosts: &[u8]) -> Result<Self, Error> {
         Self::connect_observed(profile, secrets, known_hosts, TIMEOUT, |_| Ok(()))
     }
-    /// Observe each physical socket before connect and tunnel negotiation.
+    /// Register cancellation before hostname lookup and again for each physical socket.
     pub fn connect_observed(
         profile: &Value,
         secrets: &Value,
         known_hosts: &[u8],
         timeout: Duration,
-        on_socket: impl FnMut(Interrupt) -> Result<(), Error>,
+        observe: impl FnMut(Interrupt) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         let target = Endpoint::parse(&profile["connection"])?;
         for key in [
@@ -231,7 +244,7 @@ impl Route {
             .map(|s| ssh::expected_key(endpoint, s, secrets, known_hosts))
             .transpose()?;
         let proxy_auth = proxy.map(|p| socks::credentials(p, secrets)).transpose()?;
-        let mut raw = endpoint.dial_observed(deadline, on_socket)?;
+        let mut raw = endpoint.dial_observed(deadline, observe)?;
         let socket = raw.try_clone()?;
         let stream: Box<dyn Stream> = if let Some(pin) = pin {
             Box::new(bounded(&socket, deadline, || {
@@ -249,7 +262,7 @@ impl Route {
         tls::secure(self, profile)
     }
     pub fn interrupt(&self) -> Result<Interrupt, Error> {
-        Ok(Interrupt(self.socket.try_clone()?))
+        Ok(Interrupt(Target::Socket(self.socket.try_clone()?)))
     }
     pub fn set_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
         self.socket.set_read_timeout(timeout)?;

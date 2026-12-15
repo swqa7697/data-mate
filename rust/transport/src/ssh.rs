@@ -208,51 +208,65 @@ pub fn probe_host(
     cancel: Option<std::os::fd::BorrowedFd<'_>>,
 ) -> Result<HostPin, Error> {
     use std::{
-        net::Shutdown,
         os::{fd::AsRawFd, unix::net::UnixStream},
+        sync::Mutex,
         time::Instant,
     };
     let endpoint = Endpoint::parse(settings).map_err(|_| Error::InvalidHostFile)?;
     let pin = pin_for(endpoint, known_hosts)?;
     let deadline = Instant::now() + super::TIMEOUT;
-    let socket = endpoint.dial(deadline)?;
-    let interrupt = socket.try_clone()?;
-    let key = super::bounded(&interrupt, deadline, || {
-        std::thread::scope(|scope| {
-            let (done, stop) = UnixStream::pair()?;
-            let abort = &interrupt;
-            if let Some(cancel) = cancel {
-                scope.spawn(move || {
-                    let mut fds = [
-                        libc::pollfd {
-                            fd: cancel.as_raw_fd(),
-                            events: libc::POLLIN,
-                            revents: 0,
-                        },
-                        libc::pollfd {
-                            fd: done.as_raw_fd(),
-                            events: libc::POLLIN,
-                            revents: 0,
-                        },
-                    ];
-                    loop {
-                        let rc = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
-                        if rc < 0
-                            && std::io::Error::last_os_error().kind()
-                                == std::io::ErrorKind::Interrupted
-                        {
-                            continue;
-                        }
-                        if fds[0].revents != 0 {
-                            let _ = abort.shutdown(Shutdown::Both);
-                        }
-                        break;
+    // Keep cancellation armed across lookup, address changes and the SSH handshake.
+    #[derive(Default)]
+    struct Probe {
+        cancelled: bool,
+        current: Option<super::Interrupt>,
+    }
+    let probe = Mutex::new(Probe::default());
+    let key = std::thread::scope(|scope| {
+        let (done, _stop) = UnixStream::pair()?;
+        if let Some(cancel) = cancel {
+            let probe = &probe;
+            std::thread::Builder::new().spawn_scoped(scope, move || {
+                let mut fds = [
+                    libc::pollfd {
+                        fd: cancel.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: done.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                loop {
+                    let rc = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+                    if rc < 0
+                        && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+                    {
+                        continue;
                     }
-                });
+                    if rc < 0 || fds[0].revents != 0 {
+                        let mut state = probe.lock().unwrap();
+                        state.cancelled = true;
+                        if let Some(current) = state.current.take() {
+                            current.cancel();
+                        }
+                    }
+                    break;
+                }
+            })?;
+        }
+        let socket = endpoint.dial_observed(deadline, |interrupt| {
+            let mut state = probe.lock().unwrap();
+            if state.cancelled {
+                return Err(Error::Connection);
             }
-            let result = observe(socket, pin.as_deref());
-            drop(stop);
-            result
+            state.current = Some(interrupt);
+            Ok(())
+        })?;
+        super::bounded(&socket.try_clone()?, deadline, || {
+            observe(socket, pin.as_deref())
         })
     })?;
     let public = ssh_key::PublicKey::from_bytes(&key).map_err(|_| Error::InvalidHostFile)?;
