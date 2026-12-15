@@ -2,12 +2,16 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-14
+
 ### Added
 
-- Register Kilo Code, OpenCode, Hermes Agent, and Grok Build with `data-mate mcp start`. The status report shows each client separately.
+- Register Kilo Code, OpenCode, Hermes Agent, and Grok Build with `data-mate mcp start`.
 
 ### Changed
 
+- The version 3 JSON reports from `mcp start`, `mcp stop` and `mcp status` now list all six clients, including those marked `unavailable`. Update strict validators of `agents[].name` to accept `kilo`, `opencode`, `hermes` and `grok` alongside `codex` and `claude`.
+- Source builds now use Rust and Cargo. Install rustup and Perl, plus the Xcode Command Line Tools on macOS or `build-essential` and `libclang-dev` on Ubuntu. Prebuilt installations still use the same SQLite profiles and Tink credentials without migration.
 - Store Cargo build artifacts in `.dev/target/` by default. `make uninstall PURGE=1` now removes this cache. `make clean` and `make uninstall` keep it.
 
 ## [1.1.0] - 2026-12-01
